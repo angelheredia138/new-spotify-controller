@@ -3,6 +3,7 @@ import { usePlayback } from "../hooks/usePlayback";
 import { useProgressTimer } from "../hooks/useProgressTimer";
 import { useVolumeControl } from "../hooks/useVolumeControl";
 import { UserHeader } from "../components/playback/UserHeader";
+import { PlaylistSelector } from "../components/playback/PlaylistSelector";
 import { NowPlaying } from "../components/playback/NowPlaying";
 import { ProgressBar } from "../components/playback/ProgressBar";
 import { PlaybackControls } from "../components/playback/PlaybackControls";
@@ -53,8 +54,13 @@ export function PlaybackPage() {
 
   return (
     <div className="relative flex min-h-screen flex-col bg-black">
-      {/* User profile + logout (top-right) */}
+      {/* User profile + logout */}
       <UserHeader />
+
+      {/* Playlist selector */}
+      <div className="absolute right-4 top-16">
+        <PlaylistSelector />
+      </div>
 
       {/* Error notification */}
       {error && (

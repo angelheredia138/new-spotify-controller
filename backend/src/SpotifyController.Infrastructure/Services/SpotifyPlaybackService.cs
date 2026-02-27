@@ -277,6 +277,12 @@ public class SpotifyPlaybackService : ISpotifyPlaybackService
             state.DurationMs = item.TryGetProperty("duration_ms", out var duration) ? duration.GetInt32() : 0;
         }
 
+        // Extract context URI.
+        if (json.TryGetProperty("context", out var context) && context.ValueKind != JsonValueKind.Null)
+        {
+            state.ContextUri = context.TryGetProperty("uri", out var uri) ? uri.GetString() : null;
+        }
+
         // Extract device info.
         if (json.TryGetProperty("device", out var device) && device.ValueKind != JsonValueKind.Null)
         {

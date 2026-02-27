@@ -34,4 +34,9 @@ public class PlaybackStateResponse
     /// The currently active device, if any.
     /// </summary>
     public DeviceResponse? Device { get; set; }
+
+    /// <summary>
+    /// The Spotify context URI or null if none.
+    /// </summary>
+    public string? ContextUri { get; set; }
 }
