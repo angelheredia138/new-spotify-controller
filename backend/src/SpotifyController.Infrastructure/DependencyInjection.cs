@@ -29,6 +29,12 @@ public static class DependencyInjection
         // Register SpotifyAuthService as a typed HttpClient.
         services.AddHttpClient<ISpotifyAuthService, SpotifyAuthService>();
 
+        // Register SpotifyPlaybackService as a typed HttpClient.
+        services.AddHttpClient<ISpotifyPlaybackService, SpotifyPlaybackService>();
+
+        // Register SpotifyPlaylistService as a typed HttpClient.
+        services.AddHttpClient<ISpotifyPlaylistService, SpotifyPlaylistService>();
+
         return services;
     }
 }
