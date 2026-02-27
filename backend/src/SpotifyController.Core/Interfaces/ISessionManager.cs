@@ -16,7 +16,6 @@ public interface ISessionManager
 
     /// <summary>
     /// Retrieves the stored tokens for a given session ID.
-    /// Returns null if the session does not exist.
     /// </summary>
     /// <param name="sessionId">The session identifier.</param>
     /// <returns>The stored token response, or null if not found.</returns>

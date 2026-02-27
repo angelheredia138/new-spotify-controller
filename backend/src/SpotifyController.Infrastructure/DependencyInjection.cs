@@ -20,10 +20,10 @@ public static class DependencyInjection
     /// <returns>The service collection for chaining.</returns>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        // Bind Spotify configuration section to strongly-typed options.
+        // Bind Spotify configuration.
         services.Configure<SpotifyOptions>(configuration.GetSection(SpotifyOptions.SectionName));
 
-        // Register the in-memory session manager as a singleton (single-user app).
+        // Register the in-memory session manager as a singleton.
         services.AddSingleton<InMemorySessionManager>();
         services.AddSingleton<ISessionManager>(sp => sp.GetRequiredService<InMemorySessionManager>());
 

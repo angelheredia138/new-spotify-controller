@@ -1,15 +1,13 @@
-/** Matches backend LoginUrlResponse */
+// Models related to authentication and user session management.
 export interface LoginUrlResponse {
   url: string;
 }
 
-/** Matches backend SessionInfo */
 export interface SessionInfo {
   isAuthenticated: boolean;
   displayName: string | null;
 }
 
-/** Matches backend SpotifyUserProfile */
 export interface SpotifyUserProfile {
   displayName: string;
   email: string;
@@ -17,12 +15,10 @@ export interface SpotifyUserProfile {
   spotifyId: string;
 }
 
-/** Matches backend AuthCallbackRequest */
 export interface AuthCallbackRequest {
   code: string;
 }
 
-/** Generic API error shape */
 export interface ApiError {
   error: string;
 }

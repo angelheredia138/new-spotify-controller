@@ -7,10 +7,19 @@ namespace SpotifyController.Infrastructure.Session;
 /// <summary>
 /// In-memory session manager for a single-user application.
 /// Stores Spotify tokens keyed by a generated session ID (GUID).
+/// Automatically purges expired sessions every 10 minutes.
 /// </summary>
-public class InMemorySessionManager : ISessionManager
+public class InMemorySessionManager : ISessionManager, IDisposable
 {
     private readonly ConcurrentDictionary<string, SessionEntry> Sessions = new();
+    private readonly Timer _cleanupTimer;
+
+    private static readonly TimeSpan CleanupInterval = TimeSpan.FromMinutes(10);
+
+    public InMemorySessionManager()
+    {
+        _cleanupTimer = new Timer(_ => CleanupExpiredSessions(), null, CleanupInterval, CleanupInterval);
+    }
 
     /// <inheritdoc />
     public string CreateSession(SpotifyTokenResponse tokens)
@@ -71,23 +80,23 @@ public class InMemorySessionManager : ISessionManager
     }
 
     /// <summary>
-    /// Internal record tracking tokens and their expiry for a session.
+    /// Removes all sessions whose tokens have expired, preventing unbounded memory growth.
     /// </summary>
-    private class SessionEntry
+    public void CleanupExpiredSessions()
     {
-        /// <summary>
-        /// The stored Spotify tokens.
-        /// </summary>
-        public SpotifyTokenResponse Tokens { get; set; } = new();
+        var now = DateTime.UtcNow;
+        foreach (var key in Sessions.Keys)
+        {
+            if (Sessions.TryGetValue(key, out var entry) && now >= entry.ExpiresAt)
+            {
+                Sessions.TryRemove(key, out _);
+            }
+        }
+    }
 
-        /// <summary>
-        /// When the session was created.
-        /// </summary>
-        public DateTime CreatedAt { get; set; }
-
-        /// <summary>
-        /// When the access token expires.
-        /// </summary>
-        public DateTime ExpiresAt { get; set; }
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _cleanupTimer.Dispose();
     }
 }

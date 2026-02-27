@@ -17,13 +17,22 @@ interface AuthState {
   error: string | null;
 }
 
+/** Discriminated union action type tags for the auth reducer. */
+export const AuthActionType = {
+  AuthStart: "AUTH_START",
+  AuthSuccess: "AUTH_SUCCESS",
+  AuthFailure: "AUTH_FAILURE",
+  Logout: "LOGOUT",
+  ClearError: "CLEAR_ERROR",
+} as const;
+
 /** Actions that can be dispatched to update auth state. */
 type AuthAction =
-  | { type: "AUTH_START" }
-  | { type: "AUTH_SUCCESS"; user: SpotifyUserProfile }
-  | { type: "AUTH_FAILURE"; error: string }
-  | { type: "LOGOUT" }
-  | { type: "CLEAR_ERROR" };
+  | { type: typeof AuthActionType.AuthStart }
+  | { type: typeof AuthActionType.AuthSuccess; user: SpotifyUserProfile }
+  | { type: typeof AuthActionType.AuthFailure; error: string }
+  | { type: typeof AuthActionType.Logout }
+  | { type: typeof AuthActionType.ClearError };
 
 /** The methods and state exposed by the AuthContext. */
 interface AuthContextValue extends AuthState {
@@ -36,36 +45,36 @@ interface AuthContextValue extends AuthState {
 const initialState: AuthState = {
   isAuthenticated: false,
   user: null,
-  isLoading: true, // Start loading to check existing session
+  isLoading: true,
   error: null,
 };
 
 function authReducer(state: AuthState, action: AuthAction): AuthState {
   switch (action.type) {
-    case "AUTH_START":
+    case AuthActionType.AuthStart:
       return { ...state, isLoading: true, error: null };
-    case "AUTH_SUCCESS":
+    case AuthActionType.AuthSuccess:
       return {
         isAuthenticated: true,
         user: action.user,
         isLoading: false,
         error: null,
       };
-    case "AUTH_FAILURE":
+    case AuthActionType.AuthFailure:
       return {
         isAuthenticated: false,
         user: null,
         isLoading: false,
         error: action.error,
       };
-    case "LOGOUT":
+    case AuthActionType.Logout:
       return {
         isAuthenticated: false,
         user: null,
         isLoading: false,
         error: null,
       };
-    case "CLEAR_ERROR":
+    case AuthActionType.ClearError:
       return { ...state, error: null };
     default:
       return state;
@@ -87,12 +96,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [state, dispatch] = useReducer(authReducer, initialState);
 
   const checkSession = useCallback(async () => {
-    dispatch({ type: "AUTH_START" });
+    dispatch({ type: AuthActionType.AuthStart });
     try {
       const user = await authService.getMe();
-      dispatch({ type: "AUTH_SUCCESS", user });
+      dispatch({ type: AuthActionType.AuthSuccess, user });
     } catch {
-      dispatch({ type: "AUTH_FAILURE", error: "" });
+      dispatch({ type: AuthActionType.AuthFailure, error: "" });
     }
   }, []);
 
@@ -102,7 +111,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       window.location.href = url;
     } catch {
       dispatch({
-        type: "AUTH_FAILURE",
+        type: AuthActionType.AuthFailure,
         error: "Failed to initiate login. Is the backend running?",
       });
     }
@@ -114,11 +123,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     } catch {
       // Even if the backend call fails, clear local state.
     }
-    dispatch({ type: "LOGOUT" });
+    dispatch({ type: AuthActionType.Logout });
   }, []);
 
   const clearError = useCallback(() => {
-    dispatch({ type: "CLEAR_ERROR" });
+    dispatch({ type: AuthActionType.ClearError });
   }, []);
 
   // Check for existing session on mount.

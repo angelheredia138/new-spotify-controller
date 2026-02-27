@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import * as authService from "../services/authService";
@@ -14,7 +14,7 @@ export function CallbackPage() {
   const navigate = useNavigate();
   const { checkSession, error } = useAuth();
   const hasExchanged = useRef(false);
-  const errorMessage = useRef<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     // Prevent double-exchange in StrictMode
@@ -24,12 +24,12 @@ export function CallbackPage() {
     const spotifyError = searchParams.get("error");
 
     if (spotifyError) {
-      errorMessage.current = `Spotify authorization denied: ${spotifyError}`;
+      setErrorMessage(`Spotify authorization denied: ${spotifyError}`);
       return;
     }
 
     if (!code) {
-      errorMessage.current = "No authorization code received from Spotify.";
+      setErrorMessage("No authorization code received from Spotify.");
       return;
     }
 
@@ -43,14 +43,14 @@ export function CallbackPage() {
         navigate("/", { replace: true });
       })
       .catch((err) => {
-        errorMessage.current =
-          err instanceof Error ? err.message : "Authentication failed.";
-        // Force a re-render to show the error
+        setErrorMessage(
+          err instanceof Error ? err.message : "Authentication failed.",
+        );
         hasExchanged.current = false;
       });
   }, [searchParams, checkSession, navigate]);
 
-  const displayError = errorMessage.current || error;
+  const displayError = errorMessage || error;
 
   if (displayError) {
     return (

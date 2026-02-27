@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using SpotifyController.Api.Constants;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
 using SpotifyController.Infrastructure.Session;
@@ -16,8 +17,6 @@ public class AuthController : ControllerBase
     private readonly ISessionManager SessionManager;
     private readonly InMemorySessionManager SessionStore;
     private readonly ILogger<AuthController> Logger;
-
-    private const string SessionCookieName = "spotify_session";
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AuthController"/> class.
@@ -93,7 +92,6 @@ public class AuthController : ControllerBase
 
     /// <summary>
     /// Returns the current user's Spotify profile if a valid session exists.
-    /// Transparently refreshes the access token if it is near expiry.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The user's Spotify profile.</returns>
@@ -115,7 +113,6 @@ public class AuthController : ControllerBase
 
         try
         {
-            // Transparently refresh the token if it's near expiry.
             if (SessionStore.IsTokenExpired(sessionId))
             {
                 Logger.LogInformation("Access token near expiry, refreshing...");
@@ -131,7 +128,6 @@ public class AuthController : ControllerBase
         {
             Logger.LogError(ex, "Failed to fetch user profile");
 
-            // If the token is invalid, try refreshing once.
             try
             {
                 var newTokens = await AuthService.RefreshTokenAsync(tokens.RefreshToken, cancellationToken);
@@ -172,7 +168,7 @@ public class AuthController : ControllerBase
     /// </summary>
     private string? GetSessionId()
     {
-        return Request.Cookies.TryGetValue(SessionCookieName, out var sessionId) ? sessionId : null;
+        return Request.Cookies.TryGetValue(AuthConstants.SessionCookieName, out var sessionId) ? sessionId : null;
     }
 
     /// <summary>
@@ -180,13 +176,13 @@ public class AuthController : ControllerBase
     /// </summary>
     private void SetSessionCookie(string sessionId)
     {
-        Response.Cookies.Append(SessionCookieName, sessionId, new CookieOptions
+        Response.Cookies.Append(AuthConstants.SessionCookieName, sessionId, new CookieOptions
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,
             Secure = false, // Running locally over HTTP
             Path = "/",
-            MaxAge = TimeSpan.FromDays(7)
+            MaxAge = TimeSpan.FromHours(1)
         });
     }
 
@@ -195,7 +191,7 @@ public class AuthController : ControllerBase
     /// </summary>
     private void ClearSessionCookie()
     {
-        Response.Cookies.Delete(SessionCookieName, new CookieOptions
+        Response.Cookies.Delete(AuthConstants.SessionCookieName, new CookieOptions
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,

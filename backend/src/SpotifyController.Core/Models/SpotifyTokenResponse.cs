@@ -21,7 +21,7 @@ public class SpotifyTokenResponse
     public int ExpiresIn { get; set; }
 
     /// <summary>
-    /// The type of token (typically "Bearer").
+    /// The type of token.
     /// </summary>
     public string TokenType { get; set; } = string.Empty;
 }

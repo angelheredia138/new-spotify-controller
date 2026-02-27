@@ -1,8 +1,7 @@
 namespace SpotifyController.Core.Configuration;
 
 /// <summary>
-/// Strongly-typed configuration options for Spotify API integration.
-/// Bound from the "Spotify" section in appsettings.json.
+/// Configuration options for Spotify API integration.
 /// </summary>
 public class SpotifyOptions
 {

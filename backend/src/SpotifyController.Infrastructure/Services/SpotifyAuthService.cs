@@ -2,13 +2,14 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Web;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SpotifyController.Core.Configuration;
+using SpotifyController.Core.Constants;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
+using SpotifyController.Infrastructure.Models;
 
 namespace SpotifyController.Infrastructure.Services;
 
@@ -52,7 +53,7 @@ public class SpotifyAuthService : ISpotifyAuthService
         queryParams["redirect_uri"] = Options.RedirectUri;
         queryParams["scope"] = Options.Scopes;
 
-        var url = $"https://accounts.spotify.com/authorize?{queryParams}";
+        var url = $"{SpotifyConstants.AuthorizeUrl}?{queryParams}";
 
         Logger.LogInformation("Generated Spotify login URL");
         return new LoginUrlResponse { Url = url };
@@ -70,7 +71,7 @@ public class SpotifyAuthService : ISpotifyAuthService
             ["redirect_uri"] = Options.RedirectUri
         });
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "https://accounts.spotify.com/api/token")
+        var request = new HttpRequestMessage(HttpMethod.Post, SpotifyConstants.TokenUrl)
         {
             Content = requestBody
         };
@@ -111,7 +112,7 @@ public class SpotifyAuthService : ISpotifyAuthService
             ["refresh_token"] = refreshToken
         });
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "https://accounts.spotify.com/api/token")
+        var request = new HttpRequestMessage(HttpMethod.Post, SpotifyConstants.TokenUrl)
         {
             Content = requestBody
         };
@@ -135,7 +136,6 @@ public class SpotifyAuthService : ISpotifyAuthService
         return new SpotifyTokenResponse
         {
             AccessToken = tokenResponse.AccessToken,
-            // Spotify may not return a new refresh token on refresh; keep the old one.
             RefreshToken = tokenResponse.RefreshToken ?? refreshToken,
             ExpiresIn = tokenResponse.ExpiresIn,
             TokenType = tokenResponse.TokenType
@@ -147,7 +147,7 @@ public class SpotifyAuthService : ISpotifyAuthService
     {
         Logger.LogInformation("Fetching current user profile from Spotify");
 
-        var request = new HttpRequestMessage(HttpMethod.Get, "https://api.spotify.com/v1/me");
+        var request = new HttpRequestMessage(HttpMethod.Get, SpotifyConstants.CurrentUserUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         var response = await HttpClient.SendAsync(request, cancellationToken);
@@ -174,7 +174,7 @@ public class SpotifyAuthService : ISpotifyAuthService
     }
 
     /// <summary>
-    /// Adds the Basic authentication header (client_id:client_secret) to the request.
+    /// Adds the Basic authentication header to the request.
     /// </summary>
     private void AddClientAuthHeader(HttpRequestMessage request)
     {
@@ -200,14 +200,4 @@ public class SpotifyAuthService : ISpotifyAuthService
         return null;
     }
 
-    /// <summary>
-    /// Internal DTO for deserializing Spotify's snake_case token response.
-    /// </summary>
-    private class SpotifyTokenDto
-    {
-        public string AccessToken { get; set; } = string.Empty;
-        public string? RefreshToken { get; set; }
-        public int ExpiresIn { get; set; }
-        public string TokenType { get; set; } = string.Empty;
-    }
 }

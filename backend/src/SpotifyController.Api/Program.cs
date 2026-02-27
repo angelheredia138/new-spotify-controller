@@ -16,7 +16,6 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Register infrastructure services (Spotify auth, session management, etc.)
 builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
