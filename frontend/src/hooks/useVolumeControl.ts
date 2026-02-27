@@ -6,9 +6,9 @@ const DEBOUNCE_MS = 300;
 
 /** Return type of the useVolumeControl hook. */
 interface UseVolumeControlReturn {
-  /** Current volume value (0–100). */
+  /** Current volume value. */
   volume: number;
-  /** Whether playback is muted (volume === 0). */
+  /** Whether playback is muted. */
   isMuted: boolean;
   /** Handler for slider input changes — updates UI immediately, debounces API call. */
   onVolumeChange: (newVolume: number) => void;
@@ -34,7 +34,7 @@ export function useVolumeControl(
   const lastSuccessfulVolume = useRef(initialVolume);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync with context when initial volume changes (e.g. after a full sync)
+  // Sync with context when initial volume changes
   const hasInitialized = useRef(false);
   useEffect(() => {
     if (!hasInitialized.current) {

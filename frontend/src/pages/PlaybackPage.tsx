@@ -83,7 +83,7 @@ export function PlaybackPage() {
           />
         </div>
 
-        {/* Playback controls (center) + Volume (right) */}
+        {/* Playback controls + Volume */}
         <div className="flex items-center">
           {/* Spacer to center controls */}
           <div className="flex-1" />
@@ -99,7 +99,7 @@ export function PlaybackPage() {
             onRestart={restart}
           />
 
-          {/* Volume control (right-aligned) */}
+          {/* Volume control */}
           <div className="flex flex-1 justify-end">
             <VolumeControl
               volume={volume}
