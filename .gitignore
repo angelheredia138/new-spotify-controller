@@ -23,6 +23,3 @@ frontend/.env
 # Secrets
 *.pfx
 *.publishsettings
-
-# Prompts
-prompts/

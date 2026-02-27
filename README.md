@@ -1,21 +1,27 @@
 # Spotify Controller
 
-A React (TypeScript) frontend + C# .NET 8 Web API backend designed to run on a Raspberry Pi and remotely control Spotify playback on a main PC.
+A full-stack Spotify remote control built with React (TypeScript) and a C# .NET 8 Web API backend. Designed to run on a Raspberry Pi to remotely manage Spotify playback on a main PC via Spotify Connect.
+
+## Features
+
+- **Spotify OAuth Authentication** — Full Authorization Code flow with CSRF protection, httpOnly session cookies, and transparent server-side token refresh.
+- **Playback Controls** — Play, pause, skip next/previous, restart track, seek to position, and toggle shuffle.
+- **Volume Control** — Optimistic UI slider with 300 ms debounce, mute/unmute with volume restore, and automatic rollback on API error.
+- **Now Playing** — Displays current track info (album art, artist image) with an animated blurred background that swipes directionally on track change.
+- **Progress Bar** — Smooth 50 ms local tick (using `performance.now()`) paired with a 3-second backend sync to correct drift and detect track transitions.
+- **Playlist Management** — Browse user playlists with cover images and switch playback to a different playlist.
+- **Device Awareness** — Fetch available Spotify Connect devices.
+- **User Profile** — View logged-in user info with logout support.
 
 ## Tech Stack
 
-### Frontend
-
-- React 19 + TypeScript
-- Vite 7
-- Tailwind CSS 4
-- React Router DOM 7
-
-### Backend
-
-- C# .NET 8 (ASP.NET Core Web API)
-- Clean Architecture (Api / Core / Infrastructure)
-- In-memory session management
+| Layer            | Technologies                                                                   |
+| ---------------- | ------------------------------------------------------------------------------ |
+| **Frontend**     | React 19, TypeScript 5.9, Vite 7, Tailwind CSS 4, React Router 7, Lucide React |
+| **Backend**      | ASP.NET Core 8 Web API, C#                                                     |
+| **Architecture** | Clean Architecture — **Api** · **Core** · **Infrastructure**                   |
+| **Session**      | Custom in-memory session store with httpOnly cookies                           |
+| **HTTP**         | `IHttpClientFactory` with typed clients                                        |
 
 ## Architecture
 
@@ -24,21 +30,25 @@ new-spotify-controller/
 ├── backend/
 │   ├── SpotifyController.sln
 │   └── src/
-│       ├── SpotifyController.Api/           ← Controllers, Program.cs, CORS
-│       ├── SpotifyController.Core/          ← Interfaces, DTOs, config models
-│       └── SpotifyController.Infrastructure/← Service implementations
+│       ├── SpotifyController.Api/            <- Controllers, middleware, CORS, Program.cs
+│       ├── SpotifyController.Core/           <- Interfaces, DTOs, config models, exceptions
+│       └── SpotifyController.Infrastructure/ <- Service implementations, session store
 │
 ├── frontend/
 │   └── src/
-│       ├── components/   ← Reusable UI (LoadingSpinner, ErrorMessage)
-│       ├── pages/        ← Route pages (LoginPage, CallbackPage, HomePage)
-│       ├── services/     ← API service modules (authService.ts)
-│       ├── models/       ← TypeScript interfaces matching backend DTOs
-│       ├── hooks/        ← Custom React hooks (useAuth)
-│       ├── context/      ← React Context providers (AuthContext)
-│       └── utils/        ← Pure utility functions
+│       ├── components/
+│       │   ├── playback/  <- AnimatedBackground, NowPlaying, PlaybackControls,
+│       │   │                 PlaylistSelector, ProgressBar, UserHeader, VolumeControl
+│       │   ├── ErrorMessage.tsx
+│       │   └── LoadingSpinner.tsx
+│       ├── context/       <- AuthContext, PlaybackContext (useReducer-based)
+│       ├── hooks/         <- useAuth, usePlayback, useProgressTimer, useVolumeControl
+│       ├── models/        <- TypeScript interfaces matching backend DTOs
+│       ├── pages/         <- LoginPage, CallbackPage, HomePage, PlaybackPage
+│       ├── services/      <- authService, spotifyService
+│       └── utils/         <- formatTime, preloadImage
 │
-├── prompts/              ← Copilot prompt templates
+├── prompts/               <- Copilot prompt templates used during development
 └── README.md
 ```
 
@@ -116,19 +126,47 @@ Navigate to `http://127.0.0.1:5173` in your browser. Click **Login with Spotify*
 
 ## API Endpoints
 
+### Auth
+
 | Method | Route                 | Auth | Description                        |
 | ------ | --------------------- | ---- | ---------------------------------- |
-| `GET`  | `/api/health`         | No   | Health check                       |
 | `GET`  | `/api/auth/login-url` | No   | Get Spotify authorize URL          |
 | `POST` | `/api/auth/callback`  | No   | Exchange auth code for session     |
 | `GET`  | `/api/auth/me`        | Yes  | Get current user's Spotify profile |
 | `POST` | `/api/auth/logout`    | Yes  | Clear session                      |
 
+### Playback
+
+| Method | Route                    | Auth | Description                |
+| ------ | ------------------------ | ---- | -------------------------- |
+| `GET`  | `/api/playback/state`    | Yes  | Get current playback state |
+| `POST` | `/api/playback/play`     | Yes  | Resume playback            |
+| `POST` | `/api/playback/pause`    | Yes  | Pause playback             |
+| `POST` | `/api/playback/next`     | Yes  | Skip to next track         |
+| `POST` | `/api/playback/previous` | Yes  | Skip to previous track     |
+| `PUT`  | `/api/playback/seek`     | Yes  | Seek to position           |
+| `PUT`  | `/api/playback/volume`   | Yes  | Set volume level           |
+| `PUT`  | `/api/playback/shuffle`  | Yes  | Toggle shuffle mode        |
+| `GET`  | `/api/playback/devices`  | Yes  | List available devices     |
+
+### Playlists
+
+| Method | Route                      | Auth | Description                  |
+| ------ | -------------------------- | ---- | ---------------------------- |
+| `GET`  | `/api/playlists`           | Yes  | Get user's playlists         |
+| `PUT`  | `/api/playlists/{id}/play` | Yes  | Start playback of a playlist |
+
+### Health
+
+| Method | Route         | Auth | Description  |
+| ------ | ------------- | ---- | ------------ |
+| `GET`  | `/api/health` | No   | Health check |
+
 ## Auth Flow
 
 1. App loads -> `AuthContext` checks `GET /api/auth/me`
 2. No session -> `LoginPage` shown
-3. User clicks "Login with Spotify" -> `GET /api/auth/login-url` -> redirect to Spotify
+3. User clicks **Login with Spotify** -> `GET /api/auth/login-url` -> redirect to Spotify
 4. Spotify authenticates -> redirects to `/callback?code=XXX`
 5. `CallbackPage` extracts code -> `POST /api/auth/callback { code }`
 6. Backend exchanges code for tokens, stores them server-side, sets httpOnly cookie
@@ -138,15 +176,16 @@ Navigate to `http://127.0.0.1:5173` in your browser. Click **Login with Spotify*
 
 ## Design Decisions
 
-- **Session**: httpOnly cookie (persists across page refreshes)
-- **OAuth flow**: Standard Authorization Code (confidential client — backend holds client_secret)
-- **Token storage**: Server-side only (frontend never sees tokens, only session cookie)
-- **API calls**: All Spotify API calls go through the backend — frontend never calls Spotify directly
-- **JSON naming**: camelCase in API responses (ASP.NET Core default)
+- **Session** — httpOnly cookie that persists across page refreshes; tokens never leave the server.
+- **OAuth flow** — Standard Authorization Code (confidential client — backend holds `client_secret`).
+- **API proxy** — All Spotify API calls go through the backend; the frontend never contacts Spotify directly.
+- **Rate limiting** — Custom `SpotifyRateLimitException` caught at the controller level and translated to proper `Retry-After` responses.
+- **Optimistic updates** — Volume and shuffle toggle update the UI instantly, then reconcile with the API.
+- **Base controller** — `SpotifyControllerBase` centralizes token validation and transparent retry-on-401 refresh across all endpoints.
+- **Context + Reducer** — `AuthContext` and `PlaybackContext` use `useReducer` for predictable state management, consumed via custom hooks.
 
-## Goals
+## Spotify Scopes
 
-1. Clean architecture
-2. Proper documentation
-3. Good practice with React
-4. Proper SDLC, creating branches, PRs, etc.
+The application requests the following OAuth scopes:
+
+`user-read-playback-state` · `user-modify-playback-state` · `streaming` · `playlist-read-private` · `playlist-read-collaborative` · `user-read-currently-playing`
