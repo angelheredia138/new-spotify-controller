@@ -294,3 +294,6 @@ sudo systemctl stop spotify-controller
 sudo systemctl start spotify-controller
 sudo systemctl restart spotify-controller
 ```
+
+## Project Reflections
+I've been at my current position for a little less than a year now, and I really wanted to employ the clean architecture and best practices I utilize there in a personal project. I knew Spotify's API was changing, so I figured revisiting an old project of mine would be apt. I also wanted to freshen up my React skills, and also start utilizing GitHub Copilot Agents more, as well as prompt engineering, and overall utilization of AI as a pair programmer. In addition, I wanted to use the SDLC outside of a professional work setting. I just wanted to keep up some good habits, while building fixing something old, and bringing in some new flair about it. I'm trying to be more open about my AI usage, as it's getting more and more normalized. At my job, they just started rolling out Copilot licenses, and demoed this sort of prompt engineering style, so I figured who cares, everyone's doing it. If you got this far in the README, thanks! 
