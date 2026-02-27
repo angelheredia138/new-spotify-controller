@@ -22,6 +22,7 @@ export const AuthActionType = {
   AuthStart: "AUTH_START",
   AuthSuccess: "AUTH_SUCCESS",
   AuthFailure: "AUTH_FAILURE",
+  AuthNotAuthenticated: "AUTH_NOT_AUTHENTICATED",
   Logout: "LOGOUT",
   ClearError: "CLEAR_ERROR",
 } as const;
@@ -31,6 +32,7 @@ type AuthAction =
   | { type: typeof AuthActionType.AuthStart }
   | { type: typeof AuthActionType.AuthSuccess; user: SpotifyUserProfile }
   | { type: typeof AuthActionType.AuthFailure; error: string }
+  | { type: typeof AuthActionType.AuthNotAuthenticated }
   | { type: typeof AuthActionType.Logout }
   | { type: typeof AuthActionType.ClearError };
 
@@ -67,6 +69,13 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         isLoading: false,
         error: action.error,
       };
+    case AuthActionType.AuthNotAuthenticated:
+      return {
+        isAuthenticated: false,
+        user: null,
+        isLoading: false,
+        error: null,
+      };
     case AuthActionType.Logout:
       return {
         isAuthenticated: false,
@@ -101,7 +110,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const user = await authService.getMe();
       dispatch({ type: AuthActionType.AuthSuccess, user });
     } catch {
-      dispatch({ type: AuthActionType.AuthFailure, error: "" });
+      dispatch({ type: AuthActionType.AuthNotAuthenticated });
     }
   }, []);
 

@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Web;
@@ -47,16 +48,22 @@ public class SpotifyAuthService : ISpotifyAuthService
     /// <inheritdoc />
     public LoginUrlResponse GetLoginUrl()
     {
+        var state = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .Replace("+", "-")
+            .Replace("/", "_")
+            .TrimEnd('=');
+
         var queryParams = HttpUtility.ParseQueryString(string.Empty);
         queryParams["client_id"] = Options.ClientId;
         queryParams["response_type"] = "code";
         queryParams["redirect_uri"] = Options.RedirectUri;
         queryParams["scope"] = Options.Scopes;
+        queryParams["state"] = state;
 
         var url = $"{SpotifyConstants.AuthorizeUrl}?{queryParams}";
 
         Logger.LogInformation("Generated Spotify login URL");
-        return new LoginUrlResponse { Url = url };
+        return new LoginUrlResponse { Url = url, State = state };
     }
 
     /// <inheritdoc />

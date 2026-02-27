@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Mvc;
 using SpotifyController.Api.Constants;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
-using SpotifyController.Infrastructure.Session;
 
 namespace SpotifyController.Api.Controllers;
 
@@ -15,7 +14,6 @@ public class AuthController : ControllerBase
 {
     private readonly ISpotifyAuthService AuthService;
     private readonly ISessionManager SessionManager;
-    private readonly InMemorySessionManager SessionStore;
     private readonly ILogger<AuthController> Logger;
 
     /// <summary>
@@ -23,28 +21,36 @@ public class AuthController : ControllerBase
     /// </summary>
     /// <param name="authService">The Spotify authentication service.</param>
     /// <param name="sessionManager">The session manager interface.</param>
-    /// <param name="sessionStore">The concrete session store for expiry checks.</param>
     /// <param name="logger">The logger instance.</param>
     public AuthController(
         ISpotifyAuthService authService,
         ISessionManager sessionManager,
-        InMemorySessionManager sessionStore,
         ILogger<AuthController> logger)
     {
         AuthService = authService;
         SessionManager = sessionManager;
-        SessionStore = sessionStore;
         Logger = logger;
     }
 
     /// <summary>
     /// Returns the Spotify authorization URL that the frontend should redirect the user to.
+    /// Sets an httpOnly cookie with the OAuth state parameter for CSRF protection.
     /// </summary>
     /// <returns>A <see cref="LoginUrlResponse"/> containing the authorization URL.</returns>
     [HttpGet("login-url")]
     public ActionResult<LoginUrlResponse> GetLoginUrl()
     {
         var response = AuthService.GetLoginUrl();
+
+        Response.Cookies.Append("oauth_state", response.State, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = false,
+            Path = "/",
+            MaxAge = TimeSpan.FromMinutes(10)
+        });
+
         return Ok(response);
     }
 
@@ -60,6 +66,25 @@ public class AuthController : ControllerBase
         [FromBody] AuthCallbackRequest request,
         CancellationToken cancellationToken)
     {
+        // Validate OAuth state parameter for CSRF protection.
+        var returnedState = Request.Query["state"].FirstOrDefault();
+        var storedState = Request.Cookies["oauth_state"];
+
+        // Delete the state cookie regardless of outcome.
+        Response.Cookies.Delete("oauth_state", new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = false,
+            Path = "/"
+        });
+
+        if (string.IsNullOrEmpty(returnedState) || string.IsNullOrEmpty(storedState) || returnedState != storedState)
+        {
+            Logger.LogWarning("OAuth state mismatch — possible CSRF attempt");
+            return BadRequest(new { Error = "Invalid OAuth state. Please try logging in again." });
+        }
+
         if (string.IsNullOrWhiteSpace(request.Code))
         {
             return BadRequest(new { Error = "Authorization code is required." });
@@ -113,7 +138,7 @@ public class AuthController : ControllerBase
 
         try
         {
-            if (SessionStore.IsTokenExpired(sessionId))
+            if (SessionManager.IsTokenExpired(sessionId))
             {
                 Logger.LogInformation("Access token near expiry, refreshing...");
                 var newTokens = await AuthService.RefreshTokenAsync(tokens.RefreshToken, cancellationToken);

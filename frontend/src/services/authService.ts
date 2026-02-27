@@ -24,9 +24,16 @@ export async function getLoginUrl(): Promise<LoginUrlResponse> {
 /**
  * Sends the authorization code to the backend to exchange for tokens.
  * The backend sets an httpOnly cookie with the session ID.
+ * The state parameter is passed as a query param for CSRF validation.
  */
-export async function handleCallback(code: string): Promise<SessionInfo> {
-  const response = await fetch(`${API_BASE}/api/auth/callback`, {
+export async function handleCallback(
+  code: string,
+  state: string,
+): Promise<SessionInfo> {
+  const url = new URL(`${API_BASE}/api/auth/callback`);
+  url.searchParams.set("state", state);
+
+  const response = await fetch(url.toString(), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",

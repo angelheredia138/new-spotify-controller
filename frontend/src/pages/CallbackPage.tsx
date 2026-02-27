@@ -33,10 +33,16 @@ export function CallbackPage() {
       return;
     }
 
+    const state = searchParams.get("state");
+    if (!state) {
+      setErrorMessage("Missing OAuth state parameter.");
+      return;
+    }
+
     hasExchanged.current = true;
 
     authService
-      .handleCallback(code)
+      .handleCallback(code, state)
       .then(async () => {
         // Re-check session to load full user profile into context.
         await checkSession();
