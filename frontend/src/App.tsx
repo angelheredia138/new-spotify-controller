@@ -1,8 +1,9 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { PlaybackProvider } from "./context/PlaybackContext";
 import { LoginPage } from "./pages/LoginPage";
 import { CallbackPage } from "./pages/CallbackPage";
-import { HomePage } from "./pages/HomePage";
+import { PlaybackPage } from "./pages/PlaybackPage";
 import { LoadingSpinner } from "./components/LoadingSpinner";
 
 /**
@@ -55,7 +56,7 @@ function AppRoutes() {
         path="/"
         element={
           <ProtectedRoute>
-            <HomePage />
+            <PlaybackPage />
           </ProtectedRoute>
         }
       />
@@ -69,7 +70,9 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppRoutes />
+        <PlaybackProvider>
+          <AppRoutes />
+        </PlaybackProvider>
       </AuthProvider>
     </BrowserRouter>
   );
