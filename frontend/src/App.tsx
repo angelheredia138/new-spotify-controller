@@ -56,9 +56,7 @@ function AppRoutes() {
         path="/"
         element={
           <ProtectedRoute>
-            <PlaybackProvider>
-              <PlaybackPage />
-            </PlaybackProvider>
+            <PlaybackPage />
           </ProtectedRoute>
         }
       />
@@ -72,7 +70,9 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppRoutes />
+        <PlaybackProvider>
+          <AppRoutes />
+        </PlaybackProvider>
       </AuthProvider>
     </BrowserRouter>
   );
