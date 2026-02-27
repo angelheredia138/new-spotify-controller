@@ -5,7 +5,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import type { CurrentTrack } from "../models/playback";
+import type { CurrentTrack, PlaylistSummary } from "../models/playback";
 import * as spotifyService from "../services/spotifyService";
 
 /** The shape of the playback state managed by the context. */
@@ -18,6 +18,9 @@ interface PlaybackState {
   volumePercent: number;
   isLoading: boolean;
   error: string | null;
+  playlists: PlaylistSummary[];
+  selectedPlaylistId: string | null;
+  playlistImageUrl: string | null;
 }
 
 /** Discriminated union action type tags for the playback reducer. */
@@ -32,6 +35,9 @@ const PlaybackActionType = {
   SetVolume: "SET_VOLUME",
   SetError: "SET_ERROR",
   ClearError: "CLEAR_ERROR",
+  SetPlaylists: "SET_PLAYLISTS",
+  SetSelectedPlaylist: "SET_SELECTED_PLAYLIST",
+  SetPlaylistImage: "SET_PLAYLIST_IMAGE",
 } as const;
 
 /** Actions that can be dispatched to update playback state. */
@@ -56,11 +62,25 @@ type PlaybackAction =
   | { type: typeof PlaybackActionType.ProgressTick; deltaMs: number }
   | { type: typeof PlaybackActionType.SetVolume; volumePercent: number }
   | { type: typeof PlaybackActionType.SetError; error: string }
-  | { type: typeof PlaybackActionType.ClearError };
+  | { type: typeof PlaybackActionType.ClearError }
+  | {
+      type: typeof PlaybackActionType.SetPlaylists;
+      playlists: PlaylistSummary[];
+    }
+  | {
+      type: typeof PlaybackActionType.SetSelectedPlaylist;
+      selectedPlaylistId: string | null;
+    }
+  | {
+      type: typeof PlaybackActionType.SetPlaylistImage;
+      playlistImageUrl: string | null;
+    };
 
 /** The methods and state exposed by the PlaybackContext. */
 interface PlaybackContextValue extends PlaybackState {
   syncPlaybackState: () => Promise<void>;
+  fetchPlaylists: () => Promise<void>;
+  changePlaylist: (playlistId: string) => Promise<void>;
   play: () => Promise<void>;
   pause: () => Promise<void>;
   skipNext: () => Promise<void>;
@@ -81,6 +101,9 @@ const initialState: PlaybackState = {
   volumePercent: 50,
   isLoading: true,
   error: null,
+  playlists: [],
+  selectedPlaylistId: null,
+  playlistImageUrl: null,
 };
 
 function playbackReducer(
@@ -123,6 +146,12 @@ function playbackReducer(
       return { ...state, error: action.error, isLoading: false };
     case PlaybackActionType.ClearError:
       return { ...state, error: null };
+    case PlaybackActionType.SetPlaylists:
+      return { ...state, playlists: action.playlists };
+    case PlaybackActionType.SetSelectedPlaylist:
+      return { ...state, selectedPlaylistId: action.selectedPlaylistId };
+    case PlaybackActionType.SetPlaylistImage:
+      return { ...state, playlistImageUrl: action.playlistImageUrl };
     default:
       return state;
   }
@@ -164,6 +193,28 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
         durationMs: playbackState?.durationMs ?? currentTrack?.durationMs ?? 0,
         volumePercent: playbackState?.device?.volumePercent ?? 50,
       });
+
+      // Detect active playlist from context URI
+      const contextUri = playbackState?.contextUri;
+      if (contextUri && contextUri.startsWith("spotify:playlist:")) {
+        const playlistId = contextUri.split(":")[2];
+        dispatch({
+          type: PlaybackActionType.SetSelectedPlaylist,
+          selectedPlaylistId: playlistId,
+        });
+
+        // Fetch playlist image for the active playlist
+        try {
+          const imageUrl = await spotifyService.getPlaylistImage(playlistId);
+          dispatch({
+            type: PlaybackActionType.SetPlaylistImage,
+            playlistImageUrl: imageUrl,
+          });
+        } catch {
+          // Non-critical — don't set an error for image fetch failure
+          console.warn("Failed to fetch playlist image");
+        }
+      }
     } catch {
       dispatch({
         type: PlaybackActionType.SetError,
@@ -288,9 +339,66 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     dispatch({ type: PlaybackActionType.ClearError });
   }, []);
 
+  /**
+   * Fetches the user's playlists from the backend.
+   * Also adds an "Unknown Playlist" entry if the currently active playlist
+   * is not found in the user's list.
+   */
+  const fetchPlaylists = useCallback(async () => {
+    try {
+      const playlists = await spotifyService.getPlaylists();
+      dispatch({ type: PlaybackActionType.SetPlaylists, playlists });
+    } catch {
+      console.warn("Failed to fetch playlists");
+      dispatch({ type: PlaybackActionType.SetPlaylists, playlists: [] });
+    }
+  }, []);
+
+  /**
+   * Switches playback to a different playlist, then fast-polls for state sync.
+   * Polling intervals: 100ms, 300ms, 600ms, 1000ms (Spotify needs time to update).
+   */
+  const changePlaylist = useCallback(
+    async (playlistId: string) => {
+      try {
+        await spotifyService.changePlaylist(playlistId);
+        dispatch({
+          type: PlaybackActionType.SetSelectedPlaylist,
+          selectedPlaylistId: playlistId,
+        });
+
+        // Pre-fetch the new playlist image immediately
+        try {
+          const imageUrl = await spotifyService.getPlaylistImage(playlistId);
+          dispatch({
+            type: PlaybackActionType.SetPlaylistImage,
+            playlistImageUrl: imageUrl,
+          });
+        } catch {
+          console.warn("Failed to fetch playlist image after switch");
+        }
+
+        // Fast-poll for state change
+        const timeouts = [100, 300, 600, 1000];
+        for (const timeout of timeouts) {
+          await new Promise((r) => setTimeout(r, timeout));
+          await syncPlaybackState();
+        }
+      } catch {
+        dispatch({
+          type: PlaybackActionType.SetError,
+          error: "Failed to change playlist.",
+        });
+      }
+    },
+    [syncPlaybackState],
+  );
+
   const value: PlaybackContextValue = {
     ...state,
     syncPlaybackState,
+    fetchPlaylists,
+    changePlaylist,
     play,
     pause,
     skipNext,

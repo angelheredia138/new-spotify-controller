@@ -17,6 +17,7 @@ export interface PlaybackState {
   progressMs: number;
   durationMs: number;
   device: Device | null;
+  contextUri: string | null;
 }
 
 export interface Device {
@@ -33,4 +34,10 @@ export interface DeviceList {
 
 export interface ShuffleToggleResult {
   newShuffleState: boolean;
+}
+
+export interface PlaylistSummary {
+  id: string;
+  name: string;
+  imageUrl: string | null;
 }

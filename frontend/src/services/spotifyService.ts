@@ -3,6 +3,7 @@ import type {
   PlaybackState,
   DeviceList,
   ShuffleToggleResult,
+  PlaylistSummary,
 } from "../models/playback";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL;
@@ -179,4 +180,59 @@ export async function getDevices(): Promise<DeviceList> {
   }
 
   return response.json();
+}
+
+/**
+ * Fetches the current user's playlists from the backend.
+ */
+export async function getPlaylists(): Promise<PlaylistSummary[]> {
+  const response = await fetch(`${API_BASE}/api/playlists`, {
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    throw new Error("Failed to get playlists");
+  }
+
+  const data: { playlists: PlaylistSummary[] } = await response.json();
+  return data.playlists;
+}
+
+/**
+ * Fetches the cover image URL for a specific playlist.
+ * Returns null if no image is available (204 No Content).
+ */
+export async function getPlaylistImage(
+  playlistId: string,
+): Promise<string | null> {
+  const response = await fetch(
+    `${API_BASE}/api/playlists/${playlistId}/image`,
+    { credentials: "include" },
+  );
+
+  if (response.status === 204) return null;
+
+  if (!response.ok) {
+    throw new Error("Failed to get playlist image");
+  }
+
+  const data: { imageUrl: string } = await response.json();
+  return data.imageUrl;
+}
+
+/**
+ * Changes playback to a specific playlist.
+ * @param playlistId — the Spotify playlist ID.
+ */
+export async function changePlaylist(playlistId: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/api/playback/playlist`, {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ playlistId }),
+  });
+
+  if (!response.ok) {
+    throw new Error("Failed to change playlist");
+  }
 }
