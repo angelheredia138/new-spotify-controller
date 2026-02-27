@@ -45,8 +45,7 @@ public abstract class SpotifyControllerBase : ControllerBase
     }
 
     /// <summary>
-    /// Validates the current session and returns a valid (possibly refreshed) access token.
-    /// Returns null if the session is invalid or expired beyond recovery.
+    /// Validates the current session and returns a valid access token.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A valid access token, or null if unauthorized.</returns>

@@ -21,7 +21,7 @@ public class CurrentTrackResponse
     public string? AlbumImageUrl { get; set; }
 
     /// <summary>
-    /// URL to the artist profile image (fetched via secondary API call).
+    /// URL to the artist profile image.
     /// </summary>
     public string? ArtistImageUrl { get; set; }
 

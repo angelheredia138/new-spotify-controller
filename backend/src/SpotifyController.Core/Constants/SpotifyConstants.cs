@@ -15,73 +15,99 @@ public static class SpotifyConstants
     /// </summary>
     public const string TokenUrl = "https://accounts.spotify.com/api/token";
 
-    /// <summary>
-    /// The Spotify Web API endpoint for the current user's profile.
-    /// </summary>
-    public const string CurrentUserUrl = "https://api.spotify.com/v1/me";
+    // -------------------------------------------------------------------------
+    // Spotify Web API — base URLs
+    // -------------------------------------------------------------------------
 
     /// <summary>
-    /// The Spotify Web API base URL for player endpoints.
+    /// The root base URL for the Spotify Web API.
     /// </summary>
-    public const string PlayerUrl = "https://api.spotify.com/v1/me/player";
+    public const string ApiBaseUrl = "https://api.spotify.com/v1";
 
     /// <summary>
-    /// The Spotify Web API base URL for the currently playing track.
+    /// The base URL for all player endpoints (me/player).
     /// </summary>
-    public const string CurrentlyPlayingUrl = "https://api.spotify.com/v1/me/player/currently-playing";
+    public const string PlayerBaseUrl = ApiBaseUrl + "/me/player";
+
+    // -------------------------------------------------------------------------
+    // User endpoints
+    // -------------------------------------------------------------------------
 
     /// <summary>
-    /// The Spotify Web API base URL for available devices.
+    /// The endpoint for the current user's profile.
     /// </summary>
-    public const string DevicesUrl = "https://api.spotify.com/v1/me/player/devices";
+    public const string CurrentUserUrl = ApiBaseUrl + "/me";
+
+    // -------------------------------------------------------------------------
+    // Player endpoints
+    // -------------------------------------------------------------------------
 
     /// <summary>
-    /// The Spotify Web API base URL for play command.
+    /// The endpoint for getting full playback state.
     /// </summary>
-    public const string PlayUrl = "https://api.spotify.com/v1/me/player/play";
+    public const string PlayerUrl = PlayerBaseUrl;
 
     /// <summary>
-    /// The Spotify Web API base URL for pause command.
+    /// The endpoint for the currently playing track.
     /// </summary>
-    public const string PauseUrl = "https://api.spotify.com/v1/me/player/pause";
+    public const string CurrentlyPlayingUrl = PlayerBaseUrl + "/currently-playing";
 
     /// <summary>
-    /// The Spotify Web API base URL for skip to next track.
+    /// The endpoint for available Spotify Connect devices.
     /// </summary>
-    public const string NextUrl = "https://api.spotify.com/v1/me/player/next";
+    public const string DevicesUrl = PlayerBaseUrl + "/devices";
 
     /// <summary>
-    /// The Spotify Web API base URL for skip to previous track.
+    /// The endpoint for the play command.
     /// </summary>
-    public const string PreviousUrl = "https://api.spotify.com/v1/me/player/previous";
+    public const string PlayUrl = PlayerBaseUrl + "/play";
 
     /// <summary>
-    /// The Spotify Web API base URL for seek command.
+    /// The endpoint for the pause command.
     /// </summary>
-    public const string SeekUrl = "https://api.spotify.com/v1/me/player/seek";
+    public const string PauseUrl = PlayerBaseUrl + "/pause";
 
     /// <summary>
-    /// The Spotify Web API base URL for volume command.
+    /// The endpoint for skip to next track.
     /// </summary>
-    public const string VolumeUrl = "https://api.spotify.com/v1/me/player/volume";
+    public const string NextUrl = PlayerBaseUrl + "/next";
 
     /// <summary>
-    /// The Spotify Web API base URL for shuffle command.
+    /// The endpoint for skip to previous track.
     /// </summary>
-    public const string ShuffleUrl = "https://api.spotify.com/v1/me/player/shuffle";
+    public const string PreviousUrl = PlayerBaseUrl + "/previous";
 
     /// <summary>
-    /// The Spotify Web API base URL for user playlists.
+    /// The endpoint for the seek command.
     /// </summary>
-    public const string PlaylistsUrl = "https://api.spotify.com/v1/me/playlists";
+    public const string SeekUrl = PlayerBaseUrl + "/seek";
 
     /// <summary>
-    /// The Spotify Web API base URL for playlist details (append /{id}).
+    /// The endpoint for the volume command.
     /// </summary>
-    public const string PlaylistBaseUrl = "https://api.spotify.com/v1/playlists";
+    public const string VolumeUrl = PlayerBaseUrl + "/volume";
 
     /// <summary>
-    /// The Spotify Web API base URL for artist details (append /{id}).
+    /// The endpoint for the shuffle command.
     /// </summary>
-    public const string ArtistBaseUrl = "https://api.spotify.com/v1/artists";
+    public const string ShuffleUrl = PlayerBaseUrl + "/shuffle";
+
+    // -------------------------------------------------------------------------
+    // Playlist / artist endpoints
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// The endpoint for the current user's playlists.
+    /// </summary>
+    public const string PlaylistsUrl = ApiBaseUrl + "/me/playlists";
+
+    /// <summary>
+    /// The base endpoint for playlist details — append /{id}.
+    /// </summary>
+    public const string PlaylistBaseUrl = ApiBaseUrl + "/playlists";
+
+    /// <summary>
+    /// The base endpoint for artist details — append /{id}.
+    /// </summary>
+    public const string ArtistBaseUrl = ApiBaseUrl + "/artists";
 }

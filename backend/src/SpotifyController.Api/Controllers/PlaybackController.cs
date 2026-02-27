@@ -248,7 +248,7 @@ public class PlaybackController : SpotifyControllerBase
     /// <summary>
     /// Sets the playback volume.
     /// </summary>
-    /// <param name="volumePercent">The volume percentage (0–100).</param>
+    /// <param name="volumePercent">The volume percentage.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>204 No Content on success.</returns>
     [HttpPut("volume")]
@@ -289,7 +289,7 @@ public class PlaybackController : SpotifyControllerBase
     }
 
     /// <summary>
-    /// Toggles shuffle mode (reads current state, inverts it).
+    /// Toggles shuffle mode.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The new shuffle state.</returns>
@@ -331,7 +331,7 @@ public class PlaybackController : SpotifyControllerBase
     }
 
     /// <summary>
-    /// Restarts the current track (seeks to 0ms).
+    /// Restarts the current track.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>204 No Content on success.</returns>

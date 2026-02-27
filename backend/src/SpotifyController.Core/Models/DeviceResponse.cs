@@ -11,12 +11,12 @@ public class DeviceResponse
     public string? Id { get; set; }
 
     /// <summary>
-    /// The name of the device (e.g., "My PC", "Living Room Speaker").
+    /// The name of the device.
     /// </summary>
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// The device type (e.g., "Computer", "Smartphone", "Speaker").
+    /// The device type.
     /// </summary>
     public string Type { get; set; } = string.Empty;
 
