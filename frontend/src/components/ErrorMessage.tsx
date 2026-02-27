@@ -38,7 +38,7 @@ export function ErrorMessage({
             {onRetry && (
               <button
                 onClick={onRetry}
-                className="rounded bg-red-800 px-3 py-1 text-sm text-red-200 hover:bg-red-700 transition-colors"
+                className="rounded bg-red-800 px-3 py-1 text-sm text-red-200 transition-colors hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500"
               >
                 Try Again
               </button>
@@ -46,7 +46,7 @@ export function ErrorMessage({
             {onDismiss && (
               <button
                 onClick={onDismiss}
-                className="rounded bg-gray-700 px-3 py-1 text-sm text-gray-300 hover:bg-gray-600 transition-colors"
+                className="rounded bg-gray-700 px-3 py-1 text-sm text-gray-300 transition-colors hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-500"
               >
                 Dismiss
               </button>

@@ -53,7 +53,7 @@ export function ProgressBar({
       {/* Progress track (clickable) */}
       <div
         ref={trackRef}
-        className="relative h-1.5 flex-1 cursor-pointer rounded-full bg-gray-600 transition-all hover:h-2"
+        className="relative h-1.5 flex-1 cursor-pointer rounded-full bg-gray-600 transition-all hover:h-2 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
         onClick={handleSeek}
         role="slider"
         aria-label="Seek"

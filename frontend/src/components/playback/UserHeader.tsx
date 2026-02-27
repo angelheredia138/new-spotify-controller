@@ -20,7 +20,7 @@ export function UserHeader() {
       <span className="text-sm text-gray-300">{user?.displayName}</span>
       <button
         onClick={logout}
-        className="rounded-full p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-white"
+        className="rounded-full p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
         aria-label="Logout"
       >
         <LogOut className="h-4 w-4" />

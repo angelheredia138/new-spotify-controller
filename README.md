@@ -126,11 +126,11 @@ Navigate to `http://127.0.0.1:5173` in your browser. Click **Login with Spotify*
 
 ## Auth Flow
 
-1. App loads → `AuthContext` checks `GET /api/auth/me`
-2. No session → `LoginPage` shown
-3. User clicks "Login with Spotify" → `GET /api/auth/login-url` → redirect to Spotify
-4. Spotify authenticates → redirects to `/callback?code=XXX`
-5. `CallbackPage` extracts code → `POST /api/auth/callback { code }`
+1. App loads -> `AuthContext` checks `GET /api/auth/me`
+2. No session -> `LoginPage` shown
+3. User clicks "Login with Spotify" -> `GET /api/auth/login-url` -> redirect to Spotify
+4. Spotify authenticates -> redirects to `/callback?code=XXX`
+5. `CallbackPage` extracts code -> `POST /api/auth/callback { code }`
 6. Backend exchanges code for tokens, stores them server-side, sets httpOnly cookie
 7. Frontend redirects to authenticated `HomePage`
 8. Subsequent requests include the session cookie automatically

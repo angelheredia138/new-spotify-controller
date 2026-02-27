@@ -9,11 +9,11 @@ export function LoginPage() {
   const { login, error, clearError, isLoading } = useAuth();
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-900">
+    <div className="flex min-h-screen items-center justify-center bg-black">
       <div className="text-center">
         <div className="mb-8">
           <h1 className="mb-2 text-4xl font-bold text-white">
-            Spotify Controller
+            Spotify Playback Controller
           </h1>
           <p className="text-gray-400">
             Control your Spotify playback remotely
@@ -33,7 +33,7 @@ export function LoginPage() {
         <button
           onClick={login}
           disabled={isLoading}
-          className="inline-flex items-center gap-2 rounded-full bg-spotify-green px-8 py-3 text-lg font-semibold text-black transition-colors hover:bg-spotify-green-hover disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-full bg-spotify-green px-8 py-3 text-lg font-semibold text-black transition-colors hover:bg-spotify-green-hover disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
         >
           {/* Spotify logo icon */}
           <svg className="h-6 w-6" viewBox="0 0 24 24" fill="currentColor">

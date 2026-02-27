@@ -32,3 +32,52 @@
   cursor: pointer;
   border: none;
 }
+
+/* ── Animated Background Layers ── */
+
+.bg-layer {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  filter: blur(30px);
+  transform: scale(1.1) translateX(0%);
+  opacity: 1;
+  will-change: transform, opacity;
+  transition:
+    transform 500ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 500ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Swipe-left: next track */
+.swipe-left-enter {
+  transform: scale(1.1) translateX(100%);
+  opacity: 0;
+}
+
+.swipe-left-exit {
+  transform: scale(1.1) translateX(-100%);
+  opacity: 0;
+}
+
+/* Swipe-right: previous track */
+.swipe-right-enter {
+  transform: scale(1.1) translateX(-100%);
+  opacity: 0;
+}
+
+.swipe-right-exit {
+  transform: scale(1.1) translateX(100%);
+  opacity: 0;
+}
+
+/* Active/settled state for background layer */
+.bg-layer-active {
+  transform: scale(1.1) translateX(0%);
+  opacity: 1;
+}
+
+/* Disable CSS transitions during the positioning phase */
+.no-transition {
+  transition: none !important;
+}

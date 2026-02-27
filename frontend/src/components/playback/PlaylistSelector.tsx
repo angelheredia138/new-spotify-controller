@@ -59,7 +59,7 @@ export function PlaylistSelector() {
       <select
         value={selectedPlaylistId ?? ""}
         onChange={(e) => void handleChange(e)}
-        className="max-w-[220px] cursor-pointer rounded-md border border-gray-700 bg-black px-3 py-1.5 text-sm text-gray-200 outline-none transition-colors hover:border-gray-500 focus:border-green-500"
+        className="max-w-[180px] cursor-pointer rounded-md border border-gray-700 bg-black/80 px-2 py-1.5 text-xs text-gray-200 outline-none backdrop-blur-sm transition-colors hover:border-gray-500 focus:border-green-500 focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black sm:max-w-[220px] sm:px-3 sm:text-sm"
         aria-label="Select playlist"
       >
         {playlists.length === 0 && !selectedPlaylistId && (
@@ -84,11 +84,11 @@ export function PlaylistSelector() {
         <img
           src={playlistImageUrl}
           alt="Playlist cover"
-          className="h-20 w-20 rounded-lg border border-gray-700 object-cover shadow-lg"
+          className="h-14 w-14 rounded-lg border border-gray-700 object-cover shadow-lg sm:h-20 sm:w-20"
         />
       ) : (
-        <div className="flex h-20 w-20 items-center justify-center rounded-lg border border-gray-700 bg-gray-800 shadow-lg">
-          <Music className="h-8 w-8 text-gray-600" />
+        <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-gray-700 bg-gray-800/60 shadow-lg sm:h-20 sm:w-20">
+          <Music className="h-6 w-6 text-gray-600 sm:h-8 sm:w-8" />
         </div>
       )}
     </div>

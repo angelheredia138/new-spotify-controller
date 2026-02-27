@@ -43,7 +43,7 @@ export function VolumeControl({
       {/* Mute / unmute button */}
       <button
         onClick={onMuteToggle}
-        className="text-gray-300 transition-colors hover:text-white"
+        className="rounded-full p-1 text-gray-300 transition-colors hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
         aria-label={isMuted ? "Unmute" : "Mute"}
       >
         {isMuted ? (
@@ -60,7 +60,7 @@ export function VolumeControl({
         max={100}
         value={volume}
         onChange={handleChange}
-        className="volume-slider h-1 w-24 cursor-pointer appearance-none rounded-full outline-none"
+        className="volume-slider h-1 w-24 cursor-pointer appearance-none rounded-full outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
         style={sliderBackground}
         aria-label="Volume"
       />
