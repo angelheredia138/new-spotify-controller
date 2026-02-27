@@ -40,4 +40,11 @@ public interface ISessionManager
     /// <param name="sessionId">The session identifier.</param>
     /// <returns>True if the session exists, false otherwise.</returns>
     bool SessionExists(string sessionId);
+
+    /// <summary>
+    /// Checks whether the access token for a given session is expired or near expiry.
+    /// </summary>
+    /// <param name="sessionId">The session identifier.</param>
+    /// <returns>True if the token is expired or near expiry.</returns>
+    bool IsTokenExpired(string sessionId);
 }

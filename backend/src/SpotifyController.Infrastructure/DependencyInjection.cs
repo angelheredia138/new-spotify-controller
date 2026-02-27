@@ -24,8 +24,7 @@ public static class DependencyInjection
         services.Configure<SpotifyOptions>(configuration.GetSection(SpotifyOptions.SectionName));
 
         // Register the in-memory session manager as a singleton.
-        services.AddSingleton<InMemorySessionManager>();
-        services.AddSingleton<ISessionManager>(sp => sp.GetRequiredService<InMemorySessionManager>());
+        services.AddSingleton<ISessionManager, InMemorySessionManager>();
 
         // Register SpotifyAuthService as a typed HttpClient.
         services.AddHttpClient<ISpotifyAuthService, SpotifyAuthService>();
