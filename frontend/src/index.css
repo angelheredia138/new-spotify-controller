@@ -1,0 +1,7 @@
+@import "tailwindcss";
+
+@theme {
+  --color-spotify-green: #1DB954;
+  --color-spotify-green-hover: #1ED760;
+  --color-spotify-black: #191414;
+}
