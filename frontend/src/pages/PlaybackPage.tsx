@@ -1,8 +1,12 @@
 import { useEffect } from "react";
 import { usePlayback } from "../hooks/usePlayback";
+import { useProgressTimer } from "../hooks/useProgressTimer";
+import { useVolumeControl } from "../hooks/useVolumeControl";
 import { UserHeader } from "../components/playback/UserHeader";
 import { NowPlaying } from "../components/playback/NowPlaying";
+import { ProgressBar } from "../components/playback/ProgressBar";
 import { PlaybackControls } from "../components/playback/PlaybackControls";
+import { VolumeControl } from "../components/playback/VolumeControl";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { ErrorMessage } from "../components/ErrorMessage";
 
@@ -15,6 +19,9 @@ export function PlaybackPage() {
     currentTrack,
     isPlaying,
     shuffleState,
+    progressMs,
+    durationMs,
+    volumePercent,
     isLoading,
     error,
     syncPlaybackState,
@@ -24,8 +31,16 @@ export function PlaybackPage() {
     skipPrevious,
     toggleShuffle,
     restart,
+    seekTo,
     clearError,
   } = usePlayback();
+
+  // Start local progress timer + 3s sync interval
+  useProgressTimer();
+
+  // Volume control with debounce + mute
+  const { volume, isMuted, onVolumeChange, onMuteToggle } =
+    useVolumeControl(volumePercent);
 
   // Load initial playback state on mount.
   useEffect(() => {
@@ -55,12 +70,24 @@ export function PlaybackPage() {
       {/* Main content: pushes everything to the bottom */}
       <div className="flex flex-1 flex-col justify-end p-6 pb-8">
         {/* Now playing info (bottom-left area) */}
-        <div className="mb-8">
+        <div className="mb-4">
           <NowPlaying currentTrack={currentTrack} />
         </div>
 
-        {/* Playback controls (bottom-center) */}
-        <div className="flex justify-center">
+        {/* Progress bar */}
+        <div className="mb-4">
+          <ProgressBar
+            progressMs={progressMs}
+            durationMs={durationMs}
+            onSeek={seekTo}
+          />
+        </div>
+
+        {/* Playback controls (center) + Volume (right) */}
+        <div className="flex items-center">
+          {/* Spacer to center controls */}
+          <div className="flex-1" />
+
           <PlaybackControls
             isPlaying={isPlaying}
             shuffleState={shuffleState}
@@ -71,6 +98,16 @@ export function PlaybackPage() {
             onToggleShuffle={toggleShuffle}
             onRestart={restart}
           />
+
+          {/* Volume control (right-aligned) */}
+          <div className="flex flex-1 justify-end">
+            <VolumeControl
+              volume={volume}
+              isMuted={isMuted}
+              onVolumeChange={onVolumeChange}
+              onMuteToggle={onMuteToggle}
+            />
+          </div>
         </div>
       </div>
     </div>

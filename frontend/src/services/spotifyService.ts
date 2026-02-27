@@ -131,6 +131,42 @@ export async function restart(): Promise<void> {
 }
 
 /**
+ * Seeks to a specific position in the current track.
+ * @param positionMs — position in milliseconds to seek to.
+ */
+export async function seek(positionMs: number): Promise<void> {
+  const response = await fetch(
+    `${API_BASE}/api/playback/seek?positionMs=${Math.round(positionMs)}`,
+    {
+      method: "PUT",
+      credentials: "include",
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error("Failed to seek");
+  }
+}
+
+/**
+ * Sets the playback volume on the active device.
+ * @param volumePercent — volume level, 0–100.
+ */
+export async function setVolume(volumePercent: number): Promise<void> {
+  const response = await fetch(
+    `${API_BASE}/api/playback/volume?volumePercent=${Math.round(volumePercent)}`,
+    {
+      method: "PUT",
+      credentials: "include",
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error("Failed to set volume");
+  }
+}
+
+/**
  * Fetches available Spotify Connect devices.
  */
 export async function getDevices(): Promise<DeviceList> {

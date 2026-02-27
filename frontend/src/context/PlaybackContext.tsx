@@ -13,6 +13,9 @@ interface PlaybackState {
   currentTrack: CurrentTrack | null;
   isPlaying: boolean;
   shuffleState: boolean;
+  progressMs: number;
+  durationMs: number;
+  volumePercent: number;
   isLoading: boolean;
   error: string | null;
 }
@@ -24,6 +27,9 @@ const PlaybackActionType = {
   SetPlaying: "SET_PLAYING",
   SetShuffle: "SET_SHUFFLE",
   SetTrack: "SET_TRACK",
+  SetProgress: "SET_PROGRESS",
+  ProgressTick: "PROGRESS_TICK",
+  SetVolume: "SET_VOLUME",
   SetError: "SET_ERROR",
   ClearError: "CLEAR_ERROR",
 } as const;
@@ -36,10 +42,16 @@ type PlaybackAction =
       currentTrack: CurrentTrack | null;
       isPlaying: boolean;
       shuffleState: boolean;
+      progressMs: number;
+      durationMs: number;
+      volumePercent: number;
     }
   | { type: typeof PlaybackActionType.SetPlaying; isPlaying: boolean }
   | { type: typeof PlaybackActionType.SetShuffle; shuffleState: boolean }
   | { type: typeof PlaybackActionType.SetTrack; currentTrack: CurrentTrack | null }
+  | { type: typeof PlaybackActionType.SetProgress; progressMs: number }
+  | { type: typeof PlaybackActionType.ProgressTick; deltaMs: number }
+  | { type: typeof PlaybackActionType.SetVolume; volumePercent: number }
   | { type: typeof PlaybackActionType.SetError; error: string }
   | { type: typeof PlaybackActionType.ClearError };
 
@@ -52,6 +64,8 @@ interface PlaybackContextValue extends PlaybackState {
   skipPrevious: () => Promise<void>;
   toggleShuffle: () => Promise<void>;
   restart: () => Promise<void>;
+  seekTo: (positionMs: number) => Promise<void>;
+  dispatch: React.Dispatch<PlaybackAction>;
   clearError: () => void;
 }
 
@@ -59,6 +73,9 @@ const initialState: PlaybackState = {
   currentTrack: null,
   isPlaying: false,
   shuffleState: false,
+  progressMs: 0,
+  durationMs: 0,
+  volumePercent: 50,
   isLoading: true,
   error: null,
 };
@@ -76,6 +93,9 @@ function playbackReducer(
         currentTrack: action.currentTrack,
         isPlaying: action.isPlaying,
         shuffleState: action.shuffleState,
+        progressMs: action.progressMs,
+        durationMs: action.durationMs,
+        volumePercent: action.volumePercent,
         isLoading: false,
         error: null,
       };
@@ -85,6 +105,17 @@ function playbackReducer(
       return { ...state, shuffleState: action.shuffleState };
     case PlaybackActionType.SetTrack:
       return { ...state, currentTrack: action.currentTrack };
+    case PlaybackActionType.SetProgress:
+      return { ...state, progressMs: action.progressMs };
+    case PlaybackActionType.ProgressTick: {
+      const newProgress = Math.min(
+        state.progressMs + action.deltaMs,
+        state.durationMs,
+      );
+      return { ...state, progressMs: newProgress };
+    }
+    case PlaybackActionType.SetVolume:
+      return { ...state, volumePercent: action.volumePercent };
     case PlaybackActionType.SetError:
       return { ...state, error: action.error, isLoading: false };
     case PlaybackActionType.ClearError:
@@ -126,6 +157,9 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
         currentTrack: currentTrack,
         isPlaying: playbackState?.isPlaying ?? false,
         shuffleState: playbackState?.shuffleState ?? false,
+        progressMs: playbackState?.progressMs ?? currentTrack?.progressMs ?? 0,
+        durationMs: playbackState?.durationMs ?? currentTrack?.durationMs ?? 0,
+        volumePercent: playbackState?.device?.volumePercent ?? 50,
       });
     } catch {
       dispatch({
@@ -216,12 +250,28 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   const restart = useCallback(async () => {
     try {
       await spotifyService.restart();
+      dispatch({ type: PlaybackActionType.SetProgress, progressMs: 0 });
       setTimeout(() => void syncPlaybackState(), 100);
     } catch {
       dispatch({
         type: PlaybackActionType.SetError,
         error: "Failed to restart track.",
       });
+    }
+  }, [syncPlaybackState]);
+
+  const seekTo = useCallback(async (positionMs: number) => {
+    // Optimistic update
+    dispatch({ type: PlaybackActionType.SetProgress, progressMs: positionMs });
+    try {
+      await spotifyService.seek(positionMs);
+    } catch {
+      dispatch({
+        type: PlaybackActionType.SetError,
+        error: "Failed to seek.",
+      });
+      // Sync to get the real position back
+      void syncPlaybackState();
     }
   }, [syncPlaybackState]);
 
@@ -238,6 +288,8 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     skipPrevious,
     toggleShuffle,
     restart,
+    seekTo,
+    dispatch,
     clearError,
   };
 
