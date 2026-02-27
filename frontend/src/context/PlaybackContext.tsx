@@ -48,7 +48,10 @@ type PlaybackAction =
     }
   | { type: typeof PlaybackActionType.SetPlaying; isPlaying: boolean }
   | { type: typeof PlaybackActionType.SetShuffle; shuffleState: boolean }
-  | { type: typeof PlaybackActionType.SetTrack; currentTrack: CurrentTrack | null }
+  | {
+      type: typeof PlaybackActionType.SetTrack;
+      currentTrack: CurrentTrack | null;
+    }
   | { type: typeof PlaybackActionType.SetProgress; progressMs: number }
   | { type: typeof PlaybackActionType.ProgressTick; deltaMs: number }
   | { type: typeof PlaybackActionType.SetVolume; volumePercent: number }
@@ -260,20 +263,26 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     }
   }, [syncPlaybackState]);
 
-  const seekTo = useCallback(async (positionMs: number) => {
-    // Optimistic update
-    dispatch({ type: PlaybackActionType.SetProgress, progressMs: positionMs });
-    try {
-      await spotifyService.seek(positionMs);
-    } catch {
+  const seekTo = useCallback(
+    async (positionMs: number) => {
+      // Optimistic update
       dispatch({
-        type: PlaybackActionType.SetError,
-        error: "Failed to seek.",
+        type: PlaybackActionType.SetProgress,
+        progressMs: positionMs,
       });
-      // Sync to get the real position back
-      void syncPlaybackState();
-    }
-  }, [syncPlaybackState]);
+      try {
+        await spotifyService.seek(positionMs);
+      } catch {
+        dispatch({
+          type: PlaybackActionType.SetError,
+          error: "Failed to seek.",
+        });
+        // Sync to get the real position back
+        void syncPlaybackState();
+      }
+    },
+    [syncPlaybackState],
+  );
 
   const clearError = useCallback(() => {
     dispatch({ type: PlaybackActionType.ClearError });
@@ -294,7 +303,9 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   };
 
   return (
-    <PlaybackContext.Provider value={value}>{children}</PlaybackContext.Provider>
+    <PlaybackContext.Provider value={value}>
+      {children}
+    </PlaybackContext.Provider>
   );
 }
 

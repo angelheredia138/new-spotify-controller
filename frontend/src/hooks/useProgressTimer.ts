@@ -63,7 +63,10 @@ export function useProgressTimer(): void {
       lastTickTime.current = now;
 
       // Check if track has ended
-      if (progressRef.current >= durationRef.current && durationRef.current > 0) {
+      if (
+        progressRef.current >= durationRef.current &&
+        durationRef.current > 0
+      ) {
         stopTimers();
         // Trigger a full sync to load the next track
         void syncPlaybackState();

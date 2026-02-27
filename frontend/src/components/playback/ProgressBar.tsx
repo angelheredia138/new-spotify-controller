@@ -18,7 +18,11 @@ interface ProgressBarProps {
  * - Clicking anywhere on the bar seeks to that proportional position.
  * - Time labels in "m:ss" format on each side.
  */
-export function ProgressBar({ progressMs, durationMs, onSeek }: ProgressBarProps) {
+export function ProgressBar({
+  progressMs,
+  durationMs,
+  onSeek,
+}: ProgressBarProps) {
   const trackRef = useRef<HTMLDivElement>(null);
 
   const percentage = durationMs > 0 ? (progressMs / durationMs) * 100 : 0;

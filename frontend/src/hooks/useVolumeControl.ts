@@ -26,7 +26,9 @@ interface UseVolumeControlReturn {
  *
  * @param initialVolume — the initial volume from the PlaybackContext.
  */
-export function useVolumeControl(initialVolume: number): UseVolumeControlReturn {
+export function useVolumeControl(
+  initialVolume: number,
+): UseVolumeControlReturn {
   const [volume, setVolume] = useState(initialVolume);
   const previousVolumeRef = useRef(initialVolume > 0 ? initialVolume : 50);
   const lastSuccessfulVolume = useRef(initialVolume);
