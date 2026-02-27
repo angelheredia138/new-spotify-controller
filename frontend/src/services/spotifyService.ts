@@ -6,7 +6,9 @@ import type {
   PlaylistSummary,
 } from "../models/playback";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL;
+// Falls back to same-origin (empty string) when not set — used in production
+// where the backend serves the frontend as static files.
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
 /**
  * Fetches the full playback state from the backend.

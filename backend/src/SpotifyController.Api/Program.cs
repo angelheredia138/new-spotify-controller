@@ -20,9 +20,20 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-app.UseCors("Frontend");
+// In development, use CORS for the separate Vite dev server.
+// In production, the frontend is served as static files from the same origin.
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors("Frontend");
+}
+
+// Serve the built React frontend from wwwroot
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 app.MapControllers();
+
+// SPA fallback: any unmatched route serves index.html so React Router works
+app.MapFallbackToFile("index.html");
 
 app.Run();

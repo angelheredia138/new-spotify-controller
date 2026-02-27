@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Spotify Controller Kiosk
+Exec=/bin/bash -c 'sleep 5 && chromium-browser --noerrdialogs --disable-infobars --password-store=basic --disable-features=LockProfileCookieDatabase --kiosk http://127.0.0.1:5000'
+Hidden=false
+X-GNOME-Autostart-enabled=true
+Comment=Launch Spotify Controller in fullscreen kiosk mode

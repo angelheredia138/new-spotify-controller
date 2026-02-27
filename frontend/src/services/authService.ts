@@ -4,7 +4,9 @@ import type {
   SpotifyUserProfile,
 } from "../models/auth";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL;
+// Falls back to same-origin when not set — used in production
+// where the backend serves the frontend as static files.
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
 /**
  * Fetches the Spotify authorization URL from the backend.
@@ -30,7 +32,8 @@ export async function handleCallback(
   code: string,
   state: string,
 ): Promise<SessionInfo> {
-  const url = new URL(`${API_BASE}/api/auth/callback`);
+  const base = API_BASE || window.location.origin;
+  const url = new URL(`${base}/api/auth/callback`);
   url.searchParams.set("state", state);
 
   const response = await fetch(url.toString(), {

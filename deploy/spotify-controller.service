@@ -1,0 +1,17 @@
+[Unit]
+Description=Spotify Controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=angel
+WorkingDirectory=/home/angel/spotify-controller
+ExecStart=/home/angel/spotify-controller/SpotifyController.Api
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=DOTNET_gcServer=0
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

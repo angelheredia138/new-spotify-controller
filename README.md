@@ -34,6 +34,12 @@ new-spotify-controller/
 │       ├── SpotifyController.Core/           <- Interfaces, DTOs, config models, exceptions
 │       └── SpotifyController.Infrastructure/ <- Service implementations, session store
 │
+├── deploy/
+│   ├── build-for-pi.sh             <- One-command build for Raspberry Pi
+│   ├── setup-pi.sh                 <- Systemd service + kiosk installer
+│   ├── spotify-controller.service  <- Systemd unit file
+│   └── spotify-kiosk.desktop       <- Chromium kiosk autostart entry
+│
 ├── frontend/
 │   └── src/
 │       ├── components/
@@ -189,3 +195,102 @@ Navigate to `http://127.0.0.1:5173` in your browser. Click **Login with Spotify*
 The application requests the following OAuth scopes:
 
 `user-read-playback-state` · `user-modify-playback-state` · `streaming` · `playlist-read-private` · `playlist-read-collaborative` · `user-read-currently-playing`
+
+## Deploying to Raspberry Pi
+
+The app can be deployed to a Raspberry Pi as a self-contained kiosk that auto-starts on boot.
+
+### Requirements
+
+- Raspberry Pi 4/5 running **64-bit** Raspberry Pi OS (aarch64)
+- SSH enabled on the Pi
+- Chromium installed (included with Raspberry Pi OS Desktop)
+
+### 1. Build for the Pi
+
+From your development machine (macOS/Linux):
+
+```bash
+./deploy/build-for-pi.sh              # defaults to linux-arm64
+# or for 32-bit Pi OS:
+./deploy/build-for-pi.sh linux-arm
+```
+
+This builds the frontend, publishes a self-contained .NET backend, and bundles the deploy scripts into the `publish/` folder.
+
+### 2. Copy to the Pi
+
+```bash
+scp -r publish/* angel@raspberrypi.local:~/spotify-controller/
+```
+
+### 3. Configure Spotify credentials
+
+On the Pi, edit `~/spotify-controller/appsettings.Production.json`:
+
+```json
+{
+  "Spotify": {
+    "ClientId": "YOUR_SPOTIFY_CLIENT_ID",
+    "ClientSecret": "YOUR_SPOTIFY_CLIENT_SECRET",
+    "RedirectUri": "http://127.0.0.1:5000/callback"
+  }
+}
+```
+
+> **Important:** In your [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), add `http://127.0.0.1:5000/callback` as a Redirect URI. Spotify requires loopback IP literals (`127.0.0.1`) for HTTP — `localhost` is not allowed.
+
+### 4. Run the setup script
+
+```bash
+cd ~/spotify-controller && sudo bash setup-pi.sh
+```
+
+This will:
+
+- Make the binary executable
+- Install and enable a **systemd service** (`spotify-controller.service`) that auto-starts the backend on boot
+- Optionally install a **Chromium kiosk** autostart entry that launches the app fullscreen on login
+
+### 5. Reboot
+
+```bash
+sudo reboot
+```
+
+The app will be available at `http://127.0.0.1:5000` on the Pi, and at `http://<pi-ip>:5000` from other devices on the network.
+
+### Updating the deployment
+
+When you make changes, rebuild and redeploy:
+
+```bash
+# On your dev machine:
+./deploy/build-for-pi.sh
+
+# Stop the service on the Pi first (via SSH):
+ssh angel@raspberrypi.local 'sudo systemctl stop spotify-controller'
+
+# Copy the new build:
+scp -r publish/* angel@raspberrypi.local:~/spotify-controller/
+
+# Restart on the Pi:
+ssh angel@raspberrypi.local 'chmod +x ~/spotify-controller/SpotifyController.Api && sudo systemctl start spotify-controller'
+```
+
+> **Tip:** Always stop the service before copying — if the binary is running, SCP may fail to overwrite it.
+
+### Useful Pi commands
+
+```bash
+# Check service status
+sudo systemctl status spotify-controller
+
+# View logs
+sudo journalctl -u spotify-controller -f
+
+# Stop/start/restart
+sudo systemctl stop spotify-controller
+sudo systemctl start spotify-controller
+sudo systemctl restart spotify-controller
+```
