@@ -1,9 +1,13 @@
+using SpotifyController.Api.Infrastructure;
 using SpotifyController.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllers();
+
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 builder.Services.AddCors(options =>
 {
@@ -19,6 +23,8 @@ builder.Services.AddCors(options =>
 builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 // In development, use CORS for the separate Vite dev server.
 // In production, the frontend is served as static files from the same origin.

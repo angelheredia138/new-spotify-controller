@@ -1,7 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Spotify Controller Kiosk
-Exec=/bin/bash -c 'sleep 5 && chromium-browser --noerrdialogs --disable-infobars --password-store=basic --disable-features=LockProfileCookieDatabase --kiosk http://127.0.0.1:5000'
+Comment=Launch Spotify Controller fullscreen once the backend is answering
+# Waits for the backend to answer /api/health before launching, up to 60s. A fixed
+# sleep is a race: on a cold boot the .NET app may not be listening yet, and Chromium
+# lands on a connection-refused page and stays there.
+# The URL must match the registered OAuth redirect origin exactly — see README.
+Exec=/bin/bash -c 'for _ in $(seq 1 60); do curl -sf http://127.0.0.1:5000/api/health >/dev/null 2>&1 && break; sleep 1; done; BROWSER=$(command -v chromium-browser || command -v chromium); exec "$BROWSER" --noerrdialogs --disable-infobars --password-store=basic --disable-features=LockProfileCookieDatabase --kiosk http://127.0.0.1:5000'
 Hidden=false
 X-GNOME-Autostart-enabled=true
-Comment=Launch Spotify Controller in fullscreen kiosk mode

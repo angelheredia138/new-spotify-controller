@@ -33,3 +33,6 @@ appsettings.*.json
 
 ## Visual Studio
 .vs/
+
+## Session token store (runtime data, never commit)
+data/

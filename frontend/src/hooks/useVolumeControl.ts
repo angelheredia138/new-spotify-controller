@@ -4,9 +4,19 @@ import * as spotifyService from "../services/spotifyService";
 /** Debounce delay (ms) before sending a volume API call. */
 const DEBOUNCE_MS = 300;
 
+/**
+ * Grace period (ms) after a volume write settles during which server volume is
+ * still ignored. Spotify keeps reporting the old value for a moment after a
+ * successful write; adopting it would snap the slider backwards.
+ */
+const SETTLE_MS = 1_500;
+
+/** Volume restored by unmute when no real volume has ever been observed. */
+const FALLBACK_RESTORE_VOLUME = 50;
+
 /** Return type of the useVolumeControl hook. */
 interface UseVolumeControlReturn {
-  /** Current volume value. */
+  /** Current volume value. Renders as 0 until real volume data has arrived. */
   volume: number;
   /** Whether playback is muted. */
   isMuted: boolean;
@@ -23,29 +33,46 @@ interface UseVolumeControlReturn {
  * - API calls are debounced: only fires after 300ms of no movement.
  * - On API error, the slider rolls back to the last known-good volume.
  * - Mute saves the current volume, sets to 0. Unmute restores the saved volume.
+ * - Server volume is adopted continuously, so changing volume on the PC is
+ *   reflected here — except while the user is working the slider or a debounced
+ *   write has yet to settle.
  *
- * @param initialVolume — the initial volume from the PlaybackContext.
+ * @param serverVolume — volume reported by the backend, or null before the first
+ *   sync lands. While null the slider shows a neutral 0 rather than a fabricated
+ *   value the user's first drag would jump to.
  */
 export function useVolumeControl(
-  initialVolume: number,
+  serverVolume: number | null,
 ): UseVolumeControlReturn {
-  const [volume, setVolume] = useState(initialVolume);
-  const previousVolumeRef = useRef(initialVolume > 0 ? initialVolume : 50);
-  const lastSuccessfulVolume = useRef(initialVolume);
+  const [volume, setVolume] = useState<number | null>(serverVolume);
+  const previousVolumeRef = useRef(
+    serverVolume && serverVolume > 0 ? serverVolume : FALLBACK_RESTORE_VOLUME,
+  );
+  const lastSuccessfulVolume = useRef<number | null>(serverVolume);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync with context when initial volume changes
-  const hasInitialized = useRef(false);
+  // `Date.now()` before which server volume must not overwrite the local value.
+  const suppressUntilRef = useRef(0);
+
+  /** Marks the user as being in control of the slider for the given window. */
+  const suppressServerVolumeFor = useCallback((ms: number) => {
+    suppressUntilRef.current = Math.max(
+      suppressUntilRef.current,
+      Date.now() + ms,
+    );
+  }, []);
+
+  // Adopt server volume whenever the user is not driving the slider.
   useEffect(() => {
-    if (!hasInitialized.current) {
-      hasInitialized.current = true;
-      setVolume(initialVolume);
-      lastSuccessfulVolume.current = initialVolume;
-      if (initialVolume > 0) {
-        previousVolumeRef.current = initialVolume;
-      }
+    if (serverVolume === null) return;
+    if (Date.now() < suppressUntilRef.current) return;
+
+    setVolume(serverVolume);
+    lastSuccessfulVolume.current = serverVolume;
+    if (serverVolume > 0) {
+      previousVolumeRef.current = serverVolume;
     }
-  }, [initialVolume]);
+  }, [serverVolume]);
 
   // Cleanup debounce timeout on unmount
   useEffect(() => {
@@ -57,20 +84,27 @@ export function useVolumeControl(
   }, []);
 
   /** Sends the volume to the API, rolling back on failure. */
-  const sendVolumeToApi = useCallback(async (newVolume: number) => {
-    try {
-      await spotifyService.setVolume(newVolume);
-      lastSuccessfulVolume.current = newVolume;
-    } catch {
-      // Rollback to last successful value
-      setVolume(lastSuccessfulVolume.current);
-    }
-  }, []);
+  const sendVolumeToApi = useCallback(
+    async (newVolume: number) => {
+      try {
+        await spotifyService.setVolume(newVolume);
+        lastSuccessfulVolume.current = newVolume;
+      } catch {
+        // Rollback to last successful value
+        setVolume(lastSuccessfulVolume.current);
+      } finally {
+        // Spotify reports the old value for a beat after the write lands.
+        suppressServerVolumeFor(SETTLE_MS);
+      }
+    },
+    [suppressServerVolumeFor],
+  );
 
   const onVolumeChange = useCallback(
     (newVolume: number) => {
       // Optimistic UI update
       setVolume(newVolume);
+      suppressServerVolumeFor(DEBOUNCE_MS + SETTLE_MS);
 
       // Track non-zero volume for mute/unmute restore
       if (newVolume > 0) {
@@ -85,11 +119,13 @@ export function useVolumeControl(
         void sendVolumeToApi(newVolume);
       }, DEBOUNCE_MS);
     },
-    [sendVolumeToApi],
+    [sendVolumeToApi, suppressServerVolumeFor],
   );
 
   const onMuteToggle = useCallback(() => {
-    if (volume === 0) {
+    suppressServerVolumeFor(DEBOUNCE_MS + SETTLE_MS);
+
+    if (volume === 0 || volume === null) {
       // Unmute — restore previous volume
       const restored = previousVolumeRef.current;
       setVolume(restored);
@@ -100,10 +136,11 @@ export function useVolumeControl(
       setVolume(0);
       void sendVolumeToApi(0);
     }
-  }, [volume, sendVolumeToApi]);
+  }, [volume, sendVolumeToApi, suppressServerVolumeFor]);
 
   return {
-    volume,
+    // Before any real volume is known the slider sits at a neutral zero.
+    volume: volume ?? 0,
     isMuted: volume === 0,
     onVolumeChange,
     onMuteToggle,

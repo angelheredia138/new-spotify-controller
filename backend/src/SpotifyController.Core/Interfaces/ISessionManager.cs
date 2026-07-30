@@ -35,16 +35,36 @@ public interface ISessionManager
     void RemoveSession(string sessionId);
 
     /// <summary>
-    /// Checks whether a session with the given ID exists.
-    /// </summary>
-    /// <param name="sessionId">The session identifier.</param>
-    /// <returns>True if the session exists, false otherwise.</returns>
-    bool SessionExists(string sessionId);
-
-    /// <summary>
     /// Checks whether the access token for a given session is expired or near expiry.
     /// </summary>
     /// <param name="sessionId">The session identifier.</param>
     /// <returns>True if the token is expired or near expiry.</returns>
     bool IsTokenExpired(string sessionId);
+
+    /// <summary>
+    /// Records that a session has been used, extending its idle timeout, and reports
+    /// whether its cookie is due for a sliding renewal.
+    /// </summary>
+    /// <param name="sessionId">The session identifier.</param>
+    /// <returns>
+    /// True if the caller should re-issue the session cookie. Returns true only once per
+    /// renewal threshold, so a polling client does not receive a <c>Set-Cookie</c> header
+    /// on hundreds of responses per minute.
+    /// </returns>
+    bool TouchSession(string sessionId);
+
+    /// <summary>
+    /// Acquires the exclusive per-session refresh lock.
+    /// <para>
+    /// The client issues several authenticated requests in parallel on every sync. Without
+    /// this lock, all of them observe the token as expired at the same instant and each
+    /// calls Spotify's token endpoint independently — racing to overwrite each other's
+    /// results. Callers must re-check <see cref="IsTokenExpired"/> inside the lock and
+    /// reuse the winner's token if the race was already won.
+    /// </para>
+    /// </summary>
+    /// <param name="sessionId">The session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A handle that releases the lock when disposed.</returns>
+    Task<IDisposable> AcquireRefreshLockAsync(string sessionId, CancellationToken cancellationToken);
 }

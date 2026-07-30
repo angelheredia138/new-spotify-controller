@@ -1,10 +1,12 @@
+using System.Net;
+
 namespace SpotifyController.Core.Exceptions;
 
 /// <summary>
 /// Exception thrown when Spotify returns a 429 (Too Many Requests) rate limit response.
 /// Carries the Retry-After value so controllers can propagate it to the caller.
 /// </summary>
-public class SpotifyRateLimitException : Exception
+public class SpotifyRateLimitException : SpotifyApiException
 {
     /// <summary>
     /// The number of seconds the caller should wait before retrying, as returned by Spotify.
@@ -16,7 +18,9 @@ public class SpotifyRateLimitException : Exception
     /// </summary>
     /// <param name="retryAfterSeconds">The Retry-After value in seconds from the Spotify response.</param>
     public SpotifyRateLimitException(int retryAfterSeconds)
-        : base($"Spotify rate limit exceeded. Retry after {retryAfterSeconds} seconds.")
+        : base(
+            HttpStatusCode.TooManyRequests,
+            $"Spotify rate limit exceeded. Retry after {retryAfterSeconds} seconds.")
     {
         RetryAfterSeconds = retryAfterSeconds;
     }

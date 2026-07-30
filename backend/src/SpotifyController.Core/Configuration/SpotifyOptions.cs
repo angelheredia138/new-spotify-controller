@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace SpotifyController.Core.Configuration;
 
 /// <summary>
@@ -13,17 +15,21 @@ public class SpotifyOptions
     /// <summary>
     /// The Spotify application client ID.
     /// </summary>
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Spotify:ClientId is required.")]
     public string ClientId { get; set; } = string.Empty;
 
     /// <summary>
     /// The Spotify application client secret.
     /// </summary>
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Spotify:ClientSecret is required.")]
     public string ClientSecret { get; set; } = string.Empty;
 
     /// <summary>
     /// The OAuth redirect URI that Spotify will redirect back to after authentication.
-    /// This should point to the frontend callback route.
+    /// This should point to the frontend callback route, and must be registered verbatim
+    /// in the Spotify dashboard.
     /// </summary>
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Spotify:RedirectUri is required.")]
     public string RedirectUri { get; set; } = string.Empty;
 
     /// <summary>

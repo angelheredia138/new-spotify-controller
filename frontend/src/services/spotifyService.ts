@@ -1,105 +1,137 @@
 import type {
   CurrentTrack,
   PlaybackState,
+  PlaybackSnapshot,
   DeviceList,
   ShuffleToggleResult,
   PlaylistSummary,
 } from "../models/playback";
+import { toApiError } from "./apiError";
 
 // Falls back to same-origin (empty string) when not set — used in production
 // where the backend serves the frontend as static files.
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
+/** Options for a backend request. */
+interface RequestOptions {
+  method?: string;
+  signal?: AbortSignal;
+  body?: unknown;
+}
+
+/**
+ * Sends a request to the backend, throwing a typed {@link ApiError} on failure.
+ *
+ * @param path — the API path, relative to the API base.
+ * @param failureMessage — message used when the backend supplied none.
+ * @param options — method, abort signal and JSON body.
+ * @returns the parsed response, or null for a 204 No Content.
+ */
+async function request<T>(
+  path: string,
+  failureMessage: string,
+  options: RequestOptions = {},
+): Promise<T | null> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: options.method ?? "GET",
+    credentials: "include",
+    signal: options.signal,
+    headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response, failureMessage);
+  }
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  return (await response.json()) as T;
+}
+
+/**
+ * Fetches playback state and the currently playing track in one call.
+ * This is what the app polls — one backend request, one Spotify request.
+ * @param signal — optional abort signal so a superseded sync can be cancelled.
+ */
+export async function getSnapshot(
+  signal?: AbortSignal,
+): Promise<PlaybackSnapshot> {
+  const snapshot = await request<PlaybackSnapshot>(
+    "/api/playback/snapshot",
+    "Failed to get playback snapshot",
+    { signal },
+  );
+
+  return snapshot ?? { state: null, track: null };
+}
+
 /**
  * Fetches the full playback state from the backend.
  * Returns null when nothing is playing (204 No Content).
+ * @param signal — optional abort signal so a superseded sync can be cancelled.
  */
-export async function getPlaybackState(): Promise<PlaybackState | null> {
-  const response = await fetch(`${API_BASE}/api/playback/state`, {
-    credentials: "include",
-  });
-
-  if (response.status === 204) return null;
-
-  if (!response.ok) {
-    throw new Error("Failed to get playback state");
-  }
-
-  return response.json();
+export function getPlaybackState(
+  signal?: AbortSignal,
+): Promise<PlaybackState | null> {
+  return request<PlaybackState>(
+    "/api/playback/state",
+    "Failed to get playback state",
+    { signal },
+  );
 }
 
 /**
  * Fetches the currently playing track with metadata.
  * Returns null when nothing is playing (204 No Content).
+ * @param signal — optional abort signal so a superseded sync can be cancelled.
  */
-export async function getCurrentlyPlaying(): Promise<CurrentTrack | null> {
-  const response = await fetch(`${API_BASE}/api/playback/currently-playing`, {
-    credentials: "include",
-  });
-
-  if (response.status === 204) return null;
-
-  if (!response.ok) {
-    throw new Error("Failed to get currently playing track");
-  }
-
-  return response.json();
+export function getCurrentlyPlaying(
+  signal?: AbortSignal,
+): Promise<CurrentTrack | null> {
+  return request<CurrentTrack>(
+    "/api/playback/currently-playing",
+    "Failed to get currently playing track",
+    { signal },
+  );
 }
 
 /**
  * Resumes playback on the active device.
  */
 export async function play(): Promise<void> {
-  const response = await fetch(`${API_BASE}/api/playback/play`, {
+  await request("/api/playback/play", "Failed to resume playback", {
     method: "PUT",
-    credentials: "include",
   });
-
-  if (!response.ok) {
-    throw new Error("Failed to resume playback");
-  }
 }
 
 /**
  * Pauses playback on the active device.
  */
 export async function pause(): Promise<void> {
-  const response = await fetch(`${API_BASE}/api/playback/pause`, {
+  await request("/api/playback/pause", "Failed to pause playback", {
     method: "PUT",
-    credentials: "include",
   });
-
-  if (!response.ok) {
-    throw new Error("Failed to pause playback");
-  }
 }
 
 /**
  * Skips to the next track.
  */
 export async function skipNext(): Promise<void> {
-  const response = await fetch(`${API_BASE}/api/playback/next`, {
+  await request("/api/playback/next", "Failed to skip to next track", {
     method: "POST",
-    credentials: "include",
   });
-
-  if (!response.ok) {
-    throw new Error("Failed to skip to next track");
-  }
 }
 
 /**
  * Skips to the previous track.
  */
 export async function skipPrevious(): Promise<void> {
-  const response = await fetch(`${API_BASE}/api/playback/previous`, {
+  await request("/api/playback/previous", "Failed to skip to previous track", {
     method: "POST",
-    credentials: "include",
   });
-
-  if (!response.ok) {
-    throw new Error("Failed to skip to previous track");
-  }
 }
 
 /**
@@ -107,30 +139,22 @@ export async function skipPrevious(): Promise<void> {
  * Returns the new shuffle state.
  */
 export async function toggleShuffle(): Promise<ShuffleToggleResult> {
-  const response = await fetch(`${API_BASE}/api/playback/shuffle`, {
-    method: "PUT",
-    credentials: "include",
-  });
+  const result = await request<ShuffleToggleResult>(
+    "/api/playback/shuffle",
+    "Failed to toggle shuffle",
+    { method: "PUT" },
+  );
 
-  if (!response.ok) {
-    throw new Error("Failed to toggle shuffle");
-  }
-
-  return response.json();
+  return result ?? { newShuffleState: false };
 }
 
 /**
  * Restarts the current track (seeks to beginning).
  */
 export async function restart(): Promise<void> {
-  const response = await fetch(`${API_BASE}/api/playback/restart`, {
+  await request("/api/playback/restart", "Failed to restart track", {
     method: "PUT",
-    credentials: "include",
   });
-
-  if (!response.ok) {
-    throw new Error("Failed to restart track");
-  }
 }
 
 /**
@@ -138,17 +162,11 @@ export async function restart(): Promise<void> {
  * @param positionMs — position in milliseconds to seek to.
  */
 export async function seek(positionMs: number): Promise<void> {
-  const response = await fetch(
-    `${API_BASE}/api/playback/seek?positionMs=${Math.round(positionMs)}`,
-    {
-      method: "PUT",
-      credentials: "include",
-    },
+  await request(
+    `/api/playback/seek?positionMs=${Math.round(positionMs)}`,
+    "Failed to seek",
+    { method: "PUT" },
   );
-
-  if (!response.ok) {
-    throw new Error("Failed to seek");
-  }
 }
 
 /**
@@ -156,70 +174,69 @@ export async function seek(positionMs: number): Promise<void> {
  * @param volumePercent — volume level, 0–100.
  */
 export async function setVolume(volumePercent: number): Promise<void> {
-  const response = await fetch(
-    `${API_BASE}/api/playback/volume?volumePercent=${Math.round(volumePercent)}`,
-    {
-      method: "PUT",
-      credentials: "include",
-    },
+  await request(
+    `/api/playback/volume?volumePercent=${Math.round(volumePercent)}`,
+    "Failed to set volume",
+    { method: "PUT" },
   );
-
-  if (!response.ok) {
-    throw new Error("Failed to set volume");
-  }
 }
 
 /**
  * Fetches available Spotify Connect devices.
  */
 export async function getDevices(): Promise<DeviceList> {
-  const response = await fetch(`${API_BASE}/api/playback/devices`, {
-    credentials: "include",
+  const devices = await request<DeviceList>(
+    "/api/playback/devices",
+    "Failed to get devices",
+  );
+
+  return devices ?? { devices: [] };
+}
+
+/**
+ * Moves playback to a specific Spotify Connect device.
+ * @param deviceId — the target device ID.
+ * @param play — whether playback should start on the target device.
+ */
+export async function transferPlayback(
+  deviceId: string,
+  play = true,
+): Promise<void> {
+  await request("/api/playback/transfer", "Failed to transfer playback", {
+    method: "PUT",
+    body: { deviceId, play },
   });
-
-  if (!response.ok) {
-    throw new Error("Failed to get devices");
-  }
-
-  return response.json();
 }
 
 /**
  * Fetches the current user's playlists from the backend.
  */
 export async function getPlaylists(): Promise<PlaylistSummary[]> {
-  const response = await fetch(`${API_BASE}/api/playlists`, {
-    credentials: "include",
-  });
+  const data = await request<{ playlists: PlaylistSummary[] }>(
+    "/api/playlists",
+    "Failed to get playlists",
+  );
 
-  if (!response.ok) {
-    throw new Error("Failed to get playlists");
-  }
-
-  const data: { playlists: PlaylistSummary[] } = await response.json();
-  return data.playlists;
+  return data?.playlists ?? [];
 }
 
 /**
  * Fetches the cover image URL for a specific playlist.
  * Returns null if no image is available (204 No Content).
+ * @param playlistId — the Spotify playlist ID.
+ * @param signal — optional abort signal so a superseded sync can be cancelled.
  */
 export async function getPlaylistImage(
   playlistId: string,
+  signal?: AbortSignal,
 ): Promise<string | null> {
-  const response = await fetch(
-    `${API_BASE}/api/playlists/${playlistId}/image`,
-    { credentials: "include" },
+  const data = await request<{ imageUrl: string }>(
+    `/api/playlists/${playlistId}/image`,
+    "Failed to get playlist image",
+    { signal },
   );
 
-  if (response.status === 204) return null;
-
-  if (!response.ok) {
-    throw new Error("Failed to get playlist image");
-  }
-
-  const data: { imageUrl: string } = await response.json();
-  return data.imageUrl;
+  return data?.imageUrl ?? null;
 }
 
 /**
@@ -227,14 +244,8 @@ export async function getPlaylistImage(
  * @param playlistId — the Spotify playlist ID.
  */
 export async function changePlaylist(playlistId: string): Promise<void> {
-  const response = await fetch(`${API_BASE}/api/playback/playlist`, {
+  await request("/api/playback/playlist", "Failed to change playlist", {
     method: "PUT",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ playlistId }),
+    body: { playlistId },
   });
-
-  if (!response.ok) {
-    throw new Error("Failed to change playlist");
-  }
 }

@@ -3,6 +3,7 @@ import type {
   SessionInfo,
   SpotifyUserProfile,
 } from "../models/auth";
+import { toApiError } from "./apiError";
 
 // Falls back to same-origin when not set — used in production
 // where the backend serves the frontend as static files.
@@ -53,7 +54,11 @@ export async function handleCallback(
 
 /**
  * Fetches the current user's Spotify profile.
- * Returns the profile if authenticated, throws if not.
+ *
+ * Throws an {@link ApiError} carrying the status, so callers can distinguish a genuine
+ * `401` — the session really is gone — from a `503` that only means the backend could
+ * not reach Spotify. Treating the latter as a logout is what turns a brief network drop
+ * into a login prompt on an always-on display.
  */
 export async function getMe(): Promise<SpotifyUserProfile> {
   const response = await fetch(`${API_BASE}/api/auth/me`, {
@@ -61,7 +66,7 @@ export async function getMe(): Promise<SpotifyUserProfile> {
   });
 
   if (!response.ok) {
-    throw new Error("Not authenticated");
+    throw await toApiError(response, "Not authenticated");
   }
 
   return response.json();

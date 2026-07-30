@@ -13,11 +13,19 @@ export interface CurrentTrack {
 export interface PlaybackState {
   isPlaying: boolean;
   shuffleState: boolean;
-  repeatState: string;
   progressMs: number;
   durationMs: number;
   device: Device | null;
   contextUri: string | null;
+}
+
+/**
+ * Playback state and current track from a single backend call — what the app polls.
+ * `state` is null when nothing is playing; `track` is additionally null during ads.
+ */
+export interface PlaybackSnapshot {
+  state: PlaybackState | null;
+  track: CurrentTrack | null;
 }
 
 export interface Device {

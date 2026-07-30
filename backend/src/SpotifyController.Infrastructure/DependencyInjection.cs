@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SpotifyController.Core.Configuration;
@@ -13,27 +14,58 @@ namespace SpotifyController.Infrastructure;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Adds infrastructure services (Spotify auth, session management) to the service collection.
+    /// Adds infrastructure services (Spotify auth, session management, durable token storage)
+    /// to the service collection.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The application configuration.</param>
     /// <returns>The service collection for chaining.</returns>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        // Bind Spotify configuration.
-        services.Configure<SpotifyOptions>(configuration.GetSection(SpotifyOptions.SectionName));
+        // Bind and validate configuration. A missing ClientId used to produce a broken
+        // authorize URL and a baffling Spotify error page; now it fails at startup.
+        services.AddOptions<SpotifyOptions>()
+            .Bind(configuration.GetSection(SpotifyOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
-        // Register the in-memory session manager as a singleton.
-        services.AddSingleton<ISessionManager, InMemorySessionManager>();
+        services.AddOptions<SessionSettings>()
+            .Bind(configuration.GetSection(SessionSettings.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
-        // Register SpotifyAuthService as a typed HttpClient.
-        services.AddHttpClient<ISpotifyAuthService, SpotifyAuthService>();
+        var sessionOptions = configuration.GetSection(SessionSettings.SectionName).Get<SessionSettings>()
+            ?? new SessionSettings();
 
-        // Register SpotifyPlaybackService as a typed HttpClient.
-        services.AddHttpClient<ISpotifyPlaybackService, SpotifyPlaybackService>();
+        // The key ring must be persisted next to the token store. Without it the store
+        // cannot be decrypted after a restart, which is precisely the case it exists for.
+        SessionPaths.CreateRestrictedDirectory(SessionPaths.ResolveDataDirectory(sessionOptions));
 
-        // Register SpotifyPlaylistService as a typed HttpClient.
-        services.AddHttpClient<ISpotifyPlaylistService, SpotifyPlaylistService>();
+        services.AddDataProtection()
+            .PersistKeysToFileSystem(
+                SessionPaths.CreateRestrictedDirectory(SessionPaths.ResolveKeyRingDirectory(sessionOptions)))
+            .SetApplicationName("SpotifyController");
+
+        services.AddMemoryCache();
+
+        services.AddSingleton<IPersistentTokenStore, FilePersistentTokenStore>();
+
+        // One instance serving three roles: the session store, the startup hook that
+        // rehydrates it from disk, and the shutdown hook that flushes it back.
+        services.AddSingleton<InMemorySessionManager>();
+        services.AddSingleton<ISessionManager>(provider => provider.GetRequiredService<InMemorySessionManager>());
+        services.AddHostedService(provider => provider.GetRequiredService<InMemorySessionManager>());
+
+        // Typed HttpClients. The resilience handler absorbs the transient Spotify failures
+        // that would otherwise surface in session-handling code.
+        services.AddHttpClient<ISpotifyAuthService, SpotifyAuthService>()
+            .AddStandardResilienceHandler();
+
+        services.AddHttpClient<ISpotifyPlaybackService, SpotifyPlaybackService>()
+            .AddStandardResilienceHandler();
+
+        services.AddHttpClient<ISpotifyPlaylistService, SpotifyPlaylistService>()
+            .AddStandardResilienceHandler();
 
         return services;
     }

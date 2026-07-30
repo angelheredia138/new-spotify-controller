@@ -1,12 +1,14 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using SpotifyController.Core.Constants;
-using SpotifyController.Core.Exceptions;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
+using SpotifyController.Infrastructure.Models;
 
 namespace SpotifyController.Infrastructure.Services;
 
@@ -15,350 +17,302 @@ namespace SpotifyController.Infrastructure.Services;
 /// </summary>
 public class SpotifyPlaybackService : ISpotifyPlaybackService
 {
+    /// <summary>
+    /// How long an artist image URL stays cached. Artist artwork effectively never
+    /// changes, and re-fetching it on every poll was a third of the app's Spotify traffic.
+    /// </summary>
+    private static readonly TimeSpan ArtistImageCacheDuration = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// How long a failed artist image lookup is remembered, so a transient failure is not
+    /// retried on every poll but is not remembered for an hour either.
+    /// </summary>
+    private static readonly TimeSpan ArtistImageFailureCacheDuration = TimeSpan.FromMinutes(5);
+
+    private const string ArtistImageCacheKeyPrefix = "spotify:artist-image:";
+
+    /// <summary>
+    /// Body sent with PUT commands that take no parameters. An empty string is not valid
+    /// JSON; Spotify tolerates it today but has no obligation to.
+    /// </summary>
+    private const string EmptyJsonBody = "{}";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+    };
+
     private readonly HttpClient HttpClient;
+    private readonly IMemoryCache Cache;
     private readonly ILogger<SpotifyPlaybackService> Logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SpotifyPlaybackService"/> class.
     /// </summary>
     /// <param name="httpClient">The HTTP client injected via typed client registration.</param>
+    /// <param name="cache">The memory cache used for artist artwork.</param>
     /// <param name="logger">The logger instance.</param>
-    public SpotifyPlaybackService(HttpClient httpClient, ILogger<SpotifyPlaybackService> logger)
+    public SpotifyPlaybackService(
+        HttpClient httpClient,
+        IMemoryCache cache,
+        ILogger<SpotifyPlaybackService> logger)
     {
         HttpClient = httpClient;
+        Cache = cache;
         Logger = logger;
     }
 
     /// <inheritdoc />
-    public async Task PlayAsync(string accessToken, CancellationToken cancellationToken)
+    public async Task PlayAsync(string accessToken, string? deviceId, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Resuming playback");
-        var request = CreateRequest(HttpMethod.Put, SpotifyConstants.PlayUrl, accessToken, withEmptyBody: true);
-        await SendCommandAsync(request, cancellationToken);
+        await SendCommandAsync(HttpMethod.Put, SpotifyConstants.PlayUrl, accessToken, deviceId, "Resume playback", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task PauseAsync(string accessToken, CancellationToken cancellationToken)
+    public async Task PauseAsync(string accessToken, string? deviceId, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Pausing playback");
-        var request = CreateRequest(HttpMethod.Put, SpotifyConstants.PauseUrl, accessToken, withEmptyBody: true);
-        await SendCommandAsync(request, cancellationToken);
+        await SendCommandAsync(HttpMethod.Put, SpotifyConstants.PauseUrl, accessToken, deviceId, "Pause playback", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task SkipNextAsync(string accessToken, CancellationToken cancellationToken)
+    public async Task SkipNextAsync(string accessToken, string? deviceId, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Skipping to next track");
-        var request = CreateRequest(HttpMethod.Post, SpotifyConstants.NextUrl, accessToken, withEmptyBody: true);
-        await SendCommandAsync(request, cancellationToken);
+        await SendCommandAsync(HttpMethod.Post, SpotifyConstants.NextUrl, accessToken, deviceId, "Skip to next track", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task SkipPreviousAsync(string accessToken, CancellationToken cancellationToken)
+    public async Task SkipPreviousAsync(string accessToken, string? deviceId, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Skipping to previous track");
-        var request = CreateRequest(HttpMethod.Post, SpotifyConstants.PreviousUrl, accessToken, withEmptyBody: true);
-        await SendCommandAsync(request, cancellationToken);
+        await SendCommandAsync(HttpMethod.Post, SpotifyConstants.PreviousUrl, accessToken, deviceId, "Skip to previous track", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task SeekAsync(string accessToken, int positionMs, CancellationToken cancellationToken)
+    public async Task SeekAsync(string accessToken, int positionMs, string? deviceId, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Seeking to position {PositionMs}ms", positionMs);
         var url = $"{SpotifyConstants.SeekUrl}?position_ms={positionMs}";
-        var request = CreateRequest(HttpMethod.Put, url, accessToken, withEmptyBody: true);
-        await SendCommandAsync(request, cancellationToken);
+        await SendCommandAsync(HttpMethod.Put, url, accessToken, deviceId, "Seek", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task SetVolumeAsync(string accessToken, int volumePercent, CancellationToken cancellationToken)
+    public async Task SetVolumeAsync(string accessToken, int volumePercent, string? deviceId, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Setting volume to {VolumePercent}%", volumePercent);
         var url = $"{SpotifyConstants.VolumeUrl}?volume_percent={volumePercent}";
-        var request = CreateRequest(HttpMethod.Put, url, accessToken, withEmptyBody: true);
-        await SendCommandAsync(request, cancellationToken);
+        await SendCommandAsync(HttpMethod.Put, url, accessToken, deviceId, "Set volume", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<ShuffleToggleResponse> ToggleShuffleAsync(string accessToken, CancellationToken cancellationToken)
+    public async Task<ShuffleToggleResponse> ToggleShuffleAsync(string accessToken, string? deviceId, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Toggling shuffle mode");
 
-        // Step 1: Get current playback state to read shuffle_state.
-        var stateRequest = CreateRequest(HttpMethod.Get, SpotifyConstants.PlayerUrl, accessToken);
-        var stateResponse = await HttpClient.SendAsync(stateRequest, cancellationToken);
-        CheckRateLimit(stateResponse);
-
-        if (!stateResponse.IsSuccessStatusCode)
-        {
-            var errorBody = await stateResponse.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogError("Failed to get playback state for shuffle toggle: {StatusCode} - {Body}", stateResponse.StatusCode, errorBody);
-            throw new HttpRequestException($"Failed to get playback state: {stateResponse.StatusCode}");
-        }
-
-        var json = await stateResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-        var currentShuffle = json.GetProperty("shuffle_state").GetBoolean();
+        var player = await FetchPlayerAsync(accessToken, cancellationToken);
+        var currentShuffle = player?.ShuffleState ?? false;
         var newShuffle = !currentShuffle;
 
-        // Step 2: Set the inverted shuffle state.
-        var shuffleUrl = $"{SpotifyConstants.ShuffleUrl}?state={newShuffle.ToString().ToLowerInvariant()}";
-        var shuffleRequest = CreateRequest(HttpMethod.Put, shuffleUrl, accessToken, withEmptyBody: true);
-        await SendCommandAsync(shuffleRequest, cancellationToken);
+        var url = $"{SpotifyConstants.ShuffleUrl}?state={(newShuffle ? "true" : "false")}";
+        await SendCommandAsync(HttpMethod.Put, url, accessToken, deviceId, "Toggle shuffle", cancellationToken);
 
         Logger.LogInformation("Shuffle toggled from {Old} to {New}", currentShuffle, newShuffle);
         return new ShuffleToggleResponse { NewShuffleState = newShuffle };
     }
 
     /// <inheritdoc />
-    public async Task RestartAsync(string accessToken, CancellationToken cancellationToken)
+    public async Task RestartAsync(string accessToken, string? deviceId, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Restarting current track");
-        await SeekAsync(accessToken, 0, cancellationToken);
+        await SeekAsync(accessToken, 0, deviceId, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<PlaybackSnapshotResponse> GetSnapshotAsync(string accessToken, CancellationToken cancellationToken)
+    {
+        Logger.LogInformation("Getting playback snapshot");
+
+        var player = await FetchPlayerAsync(accessToken, cancellationToken);
+        if (player == null)
+        {
+            return new PlaybackSnapshotResponse();
+        }
+
+        return new PlaybackSnapshotResponse
+        {
+            State = MapPlaybackState(player),
+            Track = await MapCurrentTrackAsync(player, accessToken, cancellationToken)
+        };
     }
 
     /// <inheritdoc />
     public async Task<PlaybackStateResponse?> GetPlaybackStateAsync(string accessToken, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Getting playback state");
-        var request = CreateRequest(HttpMethod.Get, SpotifyConstants.PlayerUrl, accessToken);
-        var response = await HttpClient.SendAsync(request, cancellationToken);
-        CheckRateLimit(response);
-
-        if (response.StatusCode == HttpStatusCode.NoContent)
-        {
-            return null;
-        }
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogError("Failed to get playback state: {StatusCode} - {Body}", response.StatusCode, errorBody);
-            throw new HttpRequestException($"Failed to get playback state: {response.StatusCode}");
-        }
-
-        var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-        return ParsePlaybackState(json);
+        var player = await FetchPlayerAsync(accessToken, cancellationToken);
+        return player == null ? null : MapPlaybackState(player);
     }
 
     /// <inheritdoc />
     public async Task<CurrentTrackResponse?> GetCurrentlyPlayingAsync(string accessToken, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Getting currently playing track");
-        var request = CreateRequest(HttpMethod.Get, SpotifyConstants.CurrentlyPlayingUrl, accessToken);
-        var response = await HttpClient.SendAsync(request, cancellationToken);
-        CheckRateLimit(response);
-
-        if (response.StatusCode == HttpStatusCode.NoContent)
-        {
-            return null;
-        }
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogError("Failed to get currently playing: {StatusCode} - {Body}", response.StatusCode, errorBody);
-            throw new HttpRequestException($"Failed to get currently playing: {response.StatusCode}");
-        }
-
-        var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-        var track = ParseCurrentTrack(json);
-
-        if (track == null)
-        {
-            return null;
-        }
-
-        // Fetch artist image via secondary API call.
-        track.ArtistImageUrl = await FetchArtistImageAsync(json, accessToken, cancellationToken);
-
-        return track;
+        var player = await FetchPlayerAsync(accessToken, cancellationToken);
+        return player == null ? null : await MapCurrentTrackAsync(player, accessToken, cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task<DeviceListResponse> GetDevicesAsync(string accessToken, CancellationToken cancellationToken)
     {
         Logger.LogInformation("Getting available devices");
+
         var request = CreateRequest(HttpMethod.Get, SpotifyConstants.DevicesUrl, accessToken);
         var response = await HttpClient.SendAsync(request, cancellationToken);
-        CheckRateLimit(response);
+        await SpotifyResponseGuard.EnsureSuccessAsync(response, "Get devices", Logger, cancellationToken);
 
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogError("Failed to get devices: {StatusCode} - {Body}", response.StatusCode, errorBody);
-            throw new HttpRequestException($"Failed to get devices: {response.StatusCode}");
-        }
+        var payload = await response.Content.ReadFromJsonAsync<SpotifyDeviceListDto>(JsonOptions, cancellationToken);
 
-        var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-        var devices = new List<DeviceResponse>();
-
-        if (json.TryGetProperty("devices", out var devicesArray))
-        {
-            foreach (var device in devicesArray.EnumerateArray())
-            {
-                devices.Add(new DeviceResponse
-                {
-                    Id = device.TryGetProperty("id", out var id) ? id.GetString() : null,
-                    Name = device.GetProperty("name").GetString() ?? string.Empty,
-                    Type = device.GetProperty("type").GetString() ?? string.Empty,
-                    IsActive = device.GetProperty("is_active").GetBoolean(),
-                    VolumePercent = device.TryGetProperty("volume_percent", out var vol) && vol.ValueKind != JsonValueKind.Null
-                        ? vol.GetInt32() : 0
-                });
-            }
-        }
+        var devices = (payload?.Devices ?? [])
+            .Where(device => device != null)
+            .Select(MapDevice)
+            .ToList();
 
         return new DeviceListResponse { Devices = devices };
     }
 
-    /// <summary>
-    /// Creates an HttpRequestMessage with bearer auth and optional empty JSON body for PUT/POST.
-    /// </summary>
-    private static HttpRequestMessage CreateRequest(HttpMethod method, string url, string accessToken, bool withEmptyBody = false)
+    /// <inheritdoc />
+    public async Task TransferPlaybackAsync(string accessToken, string deviceId, bool play, CancellationToken cancellationToken)
     {
-        var request = new HttpRequestMessage(method, url);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        Logger.LogInformation("Transferring playback to device {DeviceId}", deviceId);
 
-        if (withEmptyBody && (method == HttpMethod.Put || method == HttpMethod.Post))
-        {
-            request.Content = new StringContent(string.Empty, System.Text.Encoding.UTF8, "application/json");
-        }
+        var body = JsonSerializer.Serialize(new { device_ids = new[] { deviceId }, play });
+        var request = CreateRequest(HttpMethod.Put, SpotifyConstants.TransferUrl, accessToken);
+        request.Content = new StringContent(body, Encoding.UTF8, "application/json");
 
-        return request;
-    }
-
-    /// <summary>
-    /// Sends a command request and handles common response patterns (204, errors, rate limits).
-    /// </summary>
-    private async Task SendCommandAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
         var response = await HttpClient.SendAsync(request, cancellationToken);
-        CheckRateLimit(response);
-
-        if (response.StatusCode == HttpStatusCode.NoContent || response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-        Logger.LogError("Spotify command failed: {StatusCode} - {Body}", response.StatusCode, errorBody);
-        throw new HttpRequestException($"Spotify command failed: {response.StatusCode}");
+        await SpotifyResponseGuard.EnsureSuccessAsync(response, "Transfer playback", Logger, cancellationToken);
     }
 
     /// <summary>
-    /// Checks if the response is a 429 rate limit and throws <see cref="SpotifyRateLimitException"/> if so.
+    /// Fetches Spotify's player state, the single call every read in this service is built on.
     /// </summary>
-    private static void CheckRateLimit(HttpResponseMessage response)
+    /// <returns>The player state, or null when Spotify reports nothing playing (204).</returns>
+    private async Task<SpotifyPlayerDto?> FetchPlayerAsync(string accessToken, CancellationToken cancellationToken)
     {
-        if (response.StatusCode == HttpStatusCode.TooManyRequests)
-        {
-            var retryAfter = response.Headers.RetryAfter?.Delta?.Seconds ?? 1;
-            throw new SpotifyRateLimitException((int)retryAfter);
-        }
-    }
+        var request = CreateRequest(HttpMethod.Get, SpotifyConstants.PlayerUrl, accessToken);
+        var response = await HttpClient.SendAsync(request, cancellationToken);
+        await SpotifyResponseGuard.EnsureSuccessAsync(response, "Get playback state", Logger, cancellationToken);
 
-    /// <summary>
-    /// Parses a Spotify player state JSON response into a <see cref="PlaybackStateResponse"/>.
-    /// </summary>
-    private static PlaybackStateResponse ParsePlaybackState(JsonElement json)
-    {
-        var state = new PlaybackStateResponse
-        {
-            IsPlaying = json.GetProperty("is_playing").GetBoolean(),
-            ShuffleState = json.GetProperty("shuffle_state").GetBoolean(),
-            RepeatState = json.GetProperty("repeat_state").GetString() ?? string.Empty,
-            ProgressMs = json.TryGetProperty("progress_ms", out var progress) && progress.ValueKind != JsonValueKind.Null
-                ? progress.GetInt32() : 0
-        };
-
-        // Extract duration from item if present.
-        if (json.TryGetProperty("item", out var item) && item.ValueKind != JsonValueKind.Null)
-        {
-            state.DurationMs = item.TryGetProperty("duration_ms", out var duration) ? duration.GetInt32() : 0;
-        }
-
-        // Extract context URI.
-        if (json.TryGetProperty("context", out var context) && context.ValueKind != JsonValueKind.Null)
-        {
-            state.ContextUri = context.TryGetProperty("uri", out var uri) ? uri.GetString() : null;
-        }
-
-        // Extract device info.
-        if (json.TryGetProperty("device", out var device) && device.ValueKind != JsonValueKind.Null)
-        {
-            state.Device = new DeviceResponse
-            {
-                Id = device.TryGetProperty("id", out var id) ? id.GetString() : null,
-                Name = device.GetProperty("name").GetString() ?? string.Empty,
-                Type = device.GetProperty("type").GetString() ?? string.Empty,
-                IsActive = device.GetProperty("is_active").GetBoolean(),
-                VolumePercent = device.TryGetProperty("volume_percent", out var vol) && vol.ValueKind != JsonValueKind.Null
-                    ? vol.GetInt32() : 0
-            };
-        }
-
-        return state;
-    }
-
-    /// <summary>
-    /// Parses a Spotify currently-playing JSON response into a <see cref="CurrentTrackResponse"/>.
-    /// </summary>
-    private static CurrentTrackResponse? ParseCurrentTrack(JsonElement json)
-    {
-        if (!json.TryGetProperty("item", out var item) || item.ValueKind == JsonValueKind.Null)
+        if (response.StatusCode == HttpStatusCode.NoContent)
         {
             return null;
         }
 
-        var track = new CurrentTrackResponse
-        {
-            Title = item.GetProperty("name").GetString() ?? string.Empty,
-            TrackId = item.GetProperty("id").GetString() ?? string.Empty,
-            DurationMs = item.GetProperty("duration_ms").GetInt32(),
-            ProgressMs = json.TryGetProperty("progress_ms", out var progress) && progress.ValueKind != JsonValueKind.Null
-                ? progress.GetInt32() : 0
-        };
+        return await response.Content.ReadFromJsonAsync<SpotifyPlayerDto>(JsonOptions, cancellationToken);
+    }
 
-        // Extract primary artist name.
-        if (item.TryGetProperty("artists", out var artists) && artists.GetArrayLength() > 0)
+    /// <summary>
+    /// Maps Spotify's player payload onto the playback state the client consumes.
+    /// </summary>
+    private static PlaybackStateResponse MapPlaybackState(SpotifyPlayerDto player)
+    {
+        return new PlaybackStateResponse
         {
-            track.Artist = artists[0].GetProperty("name").GetString() ?? string.Empty;
+            IsPlaying = player.IsPlaying ?? false,
+            ShuffleState = player.ShuffleState ?? false,
+            ProgressMs = player.ProgressMs ?? 0,
+            DurationMs = player.Item?.DurationMs ?? 0,
+            ContextUri = player.Context?.Uri,
+            Device = player.Device == null ? null : MapDevice(player.Device)
+        };
+    }
+
+    /// <summary>
+    /// Maps a Spotify device onto the response shape the client consumes.
+    /// </summary>
+    private static DeviceResponse MapDevice(SpotifyDeviceDto device)
+    {
+        return new DeviceResponse
+        {
+            Id = device.Id,
+            Name = device.Name ?? string.Empty,
+            Type = device.Type ?? string.Empty,
+            IsActive = device.IsActive ?? false,
+            VolumePercent = device.VolumePercent ?? 0
+        };
+    }
+
+    /// <summary>
+    /// Maps the playing item onto the current-track response, resolving artwork.
+    /// <para>
+    /// Returns null when there is no item — which is what Spotify sends during an ad break,
+    /// not an error.
+    /// </para>
+    /// </summary>
+    private async Task<CurrentTrackResponse?> MapCurrentTrackAsync(
+        SpotifyPlayerDto player,
+        string accessToken,
+        CancellationToken cancellationToken)
+    {
+        var item = player.Item;
+        if (item == null)
+        {
+            return null;
         }
 
-        // Extract album image.
-        if (item.TryGetProperty("album", out var album) &&
-            album.TryGetProperty("images", out var images) && images.GetArrayLength() > 0)
+        var primaryArtist = item.Artists?.FirstOrDefault(artist => artist != null);
+
+        var track = new CurrentTrackResponse
         {
-            track.AlbumImageUrl = images[0].GetProperty("url").GetString();
+            Title = item.Name ?? string.Empty,
+            TrackId = item.Id ?? string.Empty,
+            DurationMs = item.DurationMs ?? 0,
+            ProgressMs = player.ProgressMs ?? 0,
+
+            // Podcast episodes carry a show instead of artists and an album.
+            Artist = primaryArtist?.Name ?? item.Show?.Name ?? string.Empty,
+            AlbumImageUrl = FirstImageUrl(item.Album?.Images) ?? FirstImageUrl(item.Show?.Images)
+        };
+
+        if (!string.IsNullOrEmpty(primaryArtist?.Id))
+        {
+            track.ArtistImageUrl = await GetArtistImageAsync(primaryArtist.Id, accessToken, cancellationToken);
         }
 
         return track;
     }
 
     /// <summary>
-    /// Fetches the artist profile image from the Spotify Artists API.
-    /// Extracts the artist ID from the currently-playing JSON response.
+    /// Returns the artist's profile image, hitting Spotify at most once per artist per hour.
     /// </summary>
-    private async Task<string?> FetchArtistImageAsync(JsonElement json, string accessToken, CancellationToken cancellationToken)
+    private async Task<string?> GetArtistImageAsync(string artistId, string accessToken, CancellationToken cancellationToken)
+    {
+        var cacheKey = ArtistImageCacheKeyPrefix + artistId;
+        if (Cache.TryGetValue(cacheKey, out string? cached))
+        {
+            return cached;
+        }
+
+        var imageUrl = await FetchArtistImageAsync(artistId, accessToken, cancellationToken);
+
+        Cache.Set(
+            cacheKey,
+            imageUrl,
+            imageUrl == null ? ArtistImageFailureCacheDuration : ArtistImageCacheDuration);
+
+        return imageUrl;
+    }
+
+    /// <summary>
+    /// Fetches the artist profile image from the Spotify Artists API.
+    /// Artwork is decorative, so any failure degrades to no image rather than failing the request.
+    /// </summary>
+    private async Task<string?> FetchArtistImageAsync(string artistId, string accessToken, CancellationToken cancellationToken)
     {
         try
         {
-            if (!json.TryGetProperty("item", out var item) || item.ValueKind == JsonValueKind.Null)
-            {
-                return null;
-            }
-
-            if (!item.TryGetProperty("artists", out var artists) || artists.GetArrayLength() == 0)
-            {
-                return null;
-            }
-
-            var artistId = artists[0].GetProperty("id").GetString();
-            if (string.IsNullOrEmpty(artistId))
-            {
-                return null;
-            }
-
             var url = $"{SpotifyConstants.ArtistBaseUrl}/{artistId}";
             var request = CreateRequest(HttpMethod.Get, url, accessToken);
             var response = await HttpClient.SendAsync(request, cancellationToken);
@@ -369,19 +323,71 @@ public class SpotifyPlaybackService : ISpotifyPlaybackService
                 return null;
             }
 
-            var artistJson = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-
-            if (artistJson.TryGetProperty("images", out var artistImages) && artistImages.GetArrayLength() > 0)
-            {
-                return artistImages[0].GetProperty("url").GetString();
-            }
-
-            return null;
+            var artist = await response.Content.ReadFromJsonAsync<SpotifyArtistDto>(JsonOptions, cancellationToken);
+            return FirstImageUrl(artist?.Images);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Failed to fetch artist image — continuing without it");
             return null;
         }
+    }
+
+    /// <summary>
+    /// Returns the first usable URL from a Spotify image list.
+    /// </summary>
+    private static string? FirstImageUrl(IReadOnlyList<SpotifyImageDto>? images)
+    {
+        return images?.FirstOrDefault(image => !string.IsNullOrEmpty(image?.Url))?.Url;
+    }
+
+    /// <summary>
+    /// Creates an HttpRequestMessage with bearer auth.
+    /// </summary>
+    private static HttpRequestMessage CreateRequest(HttpMethod method, string url, string accessToken)
+    {
+        var request = new HttpRequestMessage(method, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        return request;
+    }
+
+    /// <summary>
+    /// Sends a playback command, optionally targeting a specific device, and translates the response.
+    /// </summary>
+    private async Task SendCommandAsync(
+        HttpMethod method,
+        string url,
+        string accessToken,
+        string? deviceId,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        var request = CreateRequest(method, AppendDeviceId(url, deviceId), accessToken);
+
+        if (method == HttpMethod.Put)
+        {
+            request.Content = new StringContent(EmptyJsonBody, Encoding.UTF8, "application/json");
+        }
+
+        var response = await HttpClient.SendAsync(request, cancellationToken);
+        await SpotifyResponseGuard.EnsureSuccessAsync(response, operation, Logger, cancellationToken);
+    }
+
+    /// <summary>
+    /// Appends the <c>device_id</c> query parameter when a target device was specified.
+    /// </summary>
+    private static string AppendDeviceId(string url, string? deviceId)
+    {
+        if (string.IsNullOrEmpty(deviceId))
+        {
+            return url;
+        }
+
+        var separator = url.Contains('?') ? '&' : '?';
+        return $"{url}{separator}device_id={Uri.EscapeDataString(deviceId)}";
     }
 }

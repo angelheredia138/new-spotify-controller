@@ -16,11 +16,6 @@ public class PlaybackStateResponse
     public bool ShuffleState { get; set; }
 
     /// <summary>
-    /// The current repeat mode.
-    /// </summary>
-    public string RepeatState { get; set; } = string.Empty;
-
-    /// <summary>
     /// The current playback progress in milliseconds.
     /// </summary>
     public int ProgressMs { get; set; }

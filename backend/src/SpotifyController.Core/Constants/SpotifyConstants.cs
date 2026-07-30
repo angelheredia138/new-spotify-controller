@@ -92,6 +92,12 @@ public static class SpotifyConstants
     /// </summary>
     public const string ShuffleUrl = PlayerBaseUrl + "/shuffle";
 
+    /// <summary>
+    /// The endpoint for transferring playback to another device. Spotify uses a PUT to
+    /// the player root for this.
+    /// </summary>
+    public const string TransferUrl = PlayerBaseUrl;
+
     // -------------------------------------------------------------------------
     // Playlist / artist endpoints
     // -------------------------------------------------------------------------
@@ -110,4 +116,15 @@ public static class SpotifyConstants
     /// The base endpoint for artist details — append /{id}.
     /// </summary>
     public const string ArtistBaseUrl = ApiBaseUrl + "/artists";
+
+    // -------------------------------------------------------------------------
+    // Error reasons
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Spotify's <c>reason</c> value when no Spotify Connect device is available to
+    /// receive a command. Routine rather than exceptional — it happens every time the
+    /// target device's client idles out.
+    /// </summary>
+    public const string NoActiveDeviceReason = "NO_ACTIVE_DEVICE";
 }

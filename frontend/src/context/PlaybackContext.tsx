@@ -3,78 +3,50 @@ import {
   useContext,
   useReducer,
   useCallback,
+  useEffect,
+  useRef,
   type ReactNode,
 } from "react";
-import type { CurrentTrack, PlaylistSummary } from "../models/playback";
 import * as spotifyService from "../services/spotifyService";
+import { ApiError } from "../services/apiError";
+import {
+  PlaybackActionType,
+  initialPlaybackState,
+  playbackReducer,
+  type PlaybackState,
+} from "./playbackReducer";
 
-/** The shape of the playback state managed by the context. */
-interface PlaybackState {
-  currentTrack: CurrentTrack | null;
-  isPlaying: boolean;
-  shuffleState: boolean;
-  progressMs: number;
-  durationMs: number;
-  volumePercent: number;
-  isLoading: boolean;
-  error: string | null;
-  playlists: PlaylistSummary[];
-  selectedPlaylistId: string | null;
-  playlistImageUrl: string | null;
+/** Delays (ms) between polls while waiting for a playlist switch to take effect. */
+const PLAYLIST_SWITCH_POLL_DELAYS = [150, 300, 500, 800, 1_200];
+
+/** Prefix identifying a playlist context URI. */
+const PLAYLIST_URI_PREFIX = "spotify:playlist:";
+
+/** Wait applied to a 429 that arrived without a usable Retry-After header. */
+const DEFAULT_RETRY_AFTER_SECONDS = 5;
+
+/** How many times the rate-limit wait may double before it stops growing. */
+const MAX_BACKOFF_DOUBLINGS = 4;
+
+/** Hard ceiling on the rate-limit wait, so the app always recovers eventually. */
+const MAX_BACKOFF_MS = 5 * 60 * 1_000;
+
+/**
+ * Turns a failure into something worth showing the user.
+ *
+ * Errors the backend described precisely — no active device, Spotify unreachable —
+ * carry a better message than any generic fallback, so they are passed through.
+ */
+function describeError(error: unknown, fallback: string): string {
+  if (
+    error instanceof ApiError &&
+    (error.isNoActiveDevice || error.isUnavailable)
+  ) {
+    return error.message;
+  }
+
+  return fallback;
 }
-
-/** Discriminated union action type tags for the playback reducer. */
-const PlaybackActionType = {
-  SetLoading: "SET_LOADING",
-  SyncState: "SYNC_STATE",
-  SetPlaying: "SET_PLAYING",
-  SetShuffle: "SET_SHUFFLE",
-  SetTrack: "SET_TRACK",
-  SetProgress: "SET_PROGRESS",
-  ProgressTick: "PROGRESS_TICK",
-  SetVolume: "SET_VOLUME",
-  SetError: "SET_ERROR",
-  ClearError: "CLEAR_ERROR",
-  SetPlaylists: "SET_PLAYLISTS",
-  SetSelectedPlaylist: "SET_SELECTED_PLAYLIST",
-  SetPlaylistImage: "SET_PLAYLIST_IMAGE",
-} as const;
-
-/** Actions that can be dispatched to update playback state. */
-type PlaybackAction =
-  | { type: typeof PlaybackActionType.SetLoading; isLoading: boolean }
-  | {
-      type: typeof PlaybackActionType.SyncState;
-      currentTrack: CurrentTrack | null;
-      isPlaying: boolean;
-      shuffleState: boolean;
-      progressMs: number;
-      durationMs: number;
-      volumePercent: number;
-    }
-  | { type: typeof PlaybackActionType.SetPlaying; isPlaying: boolean }
-  | { type: typeof PlaybackActionType.SetShuffle; shuffleState: boolean }
-  | {
-      type: typeof PlaybackActionType.SetTrack;
-      currentTrack: CurrentTrack | null;
-    }
-  | { type: typeof PlaybackActionType.SetProgress; progressMs: number }
-  | { type: typeof PlaybackActionType.ProgressTick; deltaMs: number }
-  | { type: typeof PlaybackActionType.SetVolume; volumePercent: number }
-  | { type: typeof PlaybackActionType.SetError; error: string }
-  | { type: typeof PlaybackActionType.ClearError }
-  | {
-      type: typeof PlaybackActionType.SetPlaylists;
-      playlists: PlaylistSummary[];
-    }
-  | {
-      type: typeof PlaybackActionType.SetSelectedPlaylist;
-      selectedPlaylistId: string | null;
-    }
-  | {
-      type: typeof PlaybackActionType.SetPlaylistImage;
-      playlistImageUrl: string | null;
-    };
 
 /** The methods and state exposed by the PlaybackContext. */
 interface PlaybackContextValue extends PlaybackState {
@@ -88,82 +60,28 @@ interface PlaybackContextValue extends PlaybackState {
   toggleShuffle: () => Promise<void>;
   restart: () => Promise<void>;
   seekTo: (positionMs: number) => Promise<void>;
-  dispatch: React.Dispatch<PlaybackAction>;
   clearError: () => void;
-}
-
-const initialState: PlaybackState = {
-  currentTrack: null,
-  isPlaying: false,
-  shuffleState: false,
-  progressMs: 0,
-  durationMs: 0,
-  volumePercent: 50,
-  isLoading: true,
-  error: null,
-  playlists: [],
-  selectedPlaylistId: null,
-  playlistImageUrl: null,
-};
-
-function playbackReducer(
-  state: PlaybackState,
-  action: PlaybackAction,
-): PlaybackState {
-  switch (action.type) {
-    case PlaybackActionType.SetLoading:
-      return { ...state, isLoading: action.isLoading };
-    case PlaybackActionType.SyncState:
-      return {
-        ...state,
-        currentTrack: action.currentTrack,
-        isPlaying: action.isPlaying,
-        shuffleState: action.shuffleState,
-        progressMs: action.progressMs,
-        durationMs: action.durationMs,
-        volumePercent: action.volumePercent,
-        isLoading: false,
-        error: null,
-      };
-    case PlaybackActionType.SetPlaying:
-      return { ...state, isPlaying: action.isPlaying };
-    case PlaybackActionType.SetShuffle:
-      return { ...state, shuffleState: action.shuffleState };
-    case PlaybackActionType.SetTrack:
-      return { ...state, currentTrack: action.currentTrack };
-    case PlaybackActionType.SetProgress:
-      return { ...state, progressMs: action.progressMs };
-    case PlaybackActionType.ProgressTick: {
-      const newProgress = Math.min(
-        state.progressMs + action.deltaMs,
-        state.durationMs,
-      );
-      return { ...state, progressMs: newProgress };
-    }
-    case PlaybackActionType.SetVolume:
-      return { ...state, volumePercent: action.volumePercent };
-    case PlaybackActionType.SetError:
-      return { ...state, error: action.error, isLoading: false };
-    case PlaybackActionType.ClearError:
-      return { ...state, error: null };
-    case PlaybackActionType.SetPlaylists:
-      return { ...state, playlists: action.playlists };
-    case PlaybackActionType.SetSelectedPlaylist:
-      return { ...state, selectedPlaylistId: action.selectedPlaylistId };
-    case PlaybackActionType.SetPlaylistImage:
-      return { ...state, playlistImageUrl: action.playlistImageUrl };
-    default:
-      return state;
-  }
 }
 
 const PlaybackContext = createContext<PlaybackContextValue | undefined>(
   undefined,
 );
 
+/** What a completed sync observed, so callers can poll until a change lands. */
+interface SyncOutcome {
+  contextUri: string | null;
+  trackId: string | null;
+  isPlaying: boolean;
+}
+
 /** Props for the PlaybackProvider component. */
 interface PlaybackProviderProps {
   children: ReactNode;
+}
+
+/** Resolves after the given delay. */
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
@@ -171,18 +89,101 @@ interface PlaybackProviderProps {
  * Must be rendered inside AuthProvider (playback requires authentication).
  */
 export function PlaybackProvider({ children }: PlaybackProviderProps) {
-  const [state, dispatch] = useReducer(playbackReducer, initialState);
+  const [state, dispatch] = useReducer(playbackReducer, initialPlaybackState);
+
+  // Monotonically increasing sync generation. Any response whose generation is
+  // no longer the newest is discarded, so a slow sync cannot overwrite a fresh
+  // one with stale state.
+  const syncGenerationRef = useRef(0);
+  const inFlightSyncRef = useRef<AbortController | null>(null);
+
+  // Rate-limit backoff. `performance.now()` before which polling is suspended,
+  // plus how many 429s we have taken in a row.
+  const pollBackoffUntilRef = useRef(0);
+  const rateLimitStrikesRef = useRef(0);
+
+  // The playlist whose cover art is currently loaded. Artwork is fetched only when
+  // this changes, so steady-state polling costs exactly one Spotify request.
+  const loadedPlaylistImageIdRef = useRef<string | null>(null);
+
+  // Abort any sync still in flight when the provider unmounts.
+  useEffect(() => {
+    return () => {
+      syncGenerationRef.current += 1;
+      inFlightSyncRef.current?.abort();
+      inFlightSyncRef.current = null;
+    };
+  }, []);
 
   /**
-   * Fetches both playback state and currently-playing track from the backend,
-   * then syncs the reducer state.
+   * Suspends polling for the duration Spotify asked for, doubling the wait for each
+   * consecutive 429 so a sustained rate limit cannot turn into a tight retry loop.
    */
-  const syncPlaybackState = useCallback(async () => {
+  const applyRateLimitBackoff = useCallback((error: ApiError) => {
+    rateLimitStrikesRef.current += 1;
+
+    const advertisedMs =
+      (error.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS) * 1_000;
+    const multiplier =
+      2 ** Math.min(rateLimitStrikesRef.current - 1, MAX_BACKOFF_DOUBLINGS);
+    const waitMs = Math.min(advertisedMs * multiplier, MAX_BACKOFF_MS);
+
+    pollBackoffUntilRef.current = performance.now() + waitMs;
+
+    dispatch({
+      type: PlaybackActionType.SetError,
+      error: `Rate limited by Spotify, retrying in ${Math.ceil(waitMs / 1_000)}s.`,
+    });
+  }, []);
+
+  /**
+   * Loads a playlist's cover art. Artwork is decorative, so a failure is logged
+   * rather than surfaced.
+   */
+  const loadPlaylistImage = useCallback(
+    async (playlistId: string, generation: number, signal: AbortSignal) => {
+      try {
+        const imageUrl = await spotifyService.getPlaylistImage(playlistId, signal);
+        if (generation !== syncGenerationRef.current) return;
+
+        loadedPlaylistImageIdRef.current = playlistId;
+        dispatch({
+          type: PlaybackActionType.SetPlaylistImage,
+          playlistImageUrl: imageUrl,
+        });
+      } catch {
+        if (!signal.aborted) {
+          console.warn("Failed to fetch playlist image");
+        }
+      }
+    },
+    [],
+  );
+
+  /**
+   * Fetches the playback snapshot and syncs the reducer. Returns what the server
+   * reported, or null if the response was superseded, aborted, backed off, or failed.
+   */
+  const runSync = useCallback(async (): Promise<SyncOutcome | null> => {
+    // Honour an active rate-limit backoff. Commands are unaffected — only polling
+    // is suspended.
+    if (performance.now() < pollBackoffUntilRef.current) {
+      return null;
+    }
+
+    const generation = ++syncGenerationRef.current;
+    inFlightSyncRef.current?.abort();
+    const controller = new AbortController();
+    inFlightSyncRef.current = controller;
+    const { signal } = controller;
+
     try {
-      const [playbackState, currentTrack] = await Promise.all([
-        spotifyService.getPlaybackState(),
-        spotifyService.getCurrentlyPlaying(),
-      ]);
+      const { state: playbackState, track: currentTrack } =
+        await spotifyService.getSnapshot(signal);
+
+      if (generation !== syncGenerationRef.current) return null;
+
+      rateLimitStrikesRef.current = 0;
 
       dispatch({
         type: PlaybackActionType.SyncState,
@@ -191,90 +192,118 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
         shuffleState: playbackState?.shuffleState ?? false,
         progressMs: playbackState?.progressMs ?? currentTrack?.progressMs ?? 0,
         durationMs: playbackState?.durationMs ?? currentTrack?.durationMs ?? 0,
-        volumePercent: playbackState?.device?.volumePercent ?? 50,
+        volumePercent: playbackState?.device?.volumePercent ?? null,
+        at: performance.now(),
       });
 
       // Detect active playlist from context URI
-      const contextUri = playbackState?.contextUri;
-      if (contextUri && contextUri.startsWith("spotify:playlist:")) {
-        const playlistId = contextUri.split(":")[2];
+      const contextUri = playbackState?.contextUri ?? null;
+      if (contextUri?.startsWith(PLAYLIST_URI_PREFIX)) {
+        const playlistId = contextUri.slice(PLAYLIST_URI_PREFIX.length);
         dispatch({
           type: PlaybackActionType.SetSelectedPlaylist,
           selectedPlaylistId: playlistId,
         });
 
-        // Fetch playlist image for the active playlist
-        try {
-          const imageUrl = await spotifyService.getPlaylistImage(playlistId);
-          dispatch({
-            type: PlaybackActionType.SetPlaylistImage,
-            playlistImageUrl: imageUrl,
-          });
-        } catch {
-          // Non-critical — don't set an error for image fetch failure
-          console.warn("Failed to fetch playlist image");
+        if (loadedPlaylistImageIdRef.current !== playlistId) {
+          await loadPlaylistImage(playlistId, generation, signal);
         }
       }
-    } catch {
+
+      return {
+        contextUri,
+        trackId: currentTrack?.trackId ?? null,
+        isPlaying: playbackState?.isPlaying ?? false,
+      };
+    } catch (err) {
+      // An aborted or superseded request is not an error worth showing.
+      if (signal.aborted || generation !== syncGenerationRef.current) {
+        return null;
+      }
+
+      if (err instanceof ApiError && err.isRateLimited) {
+        applyRateLimitBackoff(err);
+        return null;
+      }
+
       dispatch({
         type: PlaybackActionType.SetError,
-        error: "Failed to sync playback state.",
+        error: describeError(err, "Failed to sync playback state."),
+      });
+      return null;
+    }
+  }, [applyRateLimitBackoff, loadPlaylistImage]);
+
+  const syncPlaybackState = useCallback(async () => {
+    await runSync();
+  }, [runSync]);
+
+  const play = useCallback(async () => {
+    // Optimistic update — protected from the next sync by the suppression window.
+    dispatch({
+      type: PlaybackActionType.SetPlaying,
+      isPlaying: true,
+      at: performance.now(),
+    });
+    try {
+      await spotifyService.play();
+    } catch (err) {
+      dispatch({
+        type: PlaybackActionType.SetError,
+        error: describeError(err, "Failed to resume playback."),
+      });
+      dispatch({
+        type: PlaybackActionType.SetPlaying,
+        isPlaying: false,
+        at: performance.now(),
       });
     }
   }, []);
 
-  const play = useCallback(async () => {
-    // Optimistic update
-    dispatch({ type: PlaybackActionType.SetPlaying, isPlaying: true });
-    try {
-      await spotifyService.play();
-      setTimeout(() => void syncPlaybackState(), 100);
-    } catch {
-      dispatch({
-        type: PlaybackActionType.SetError,
-        error: "Failed to resume playback.",
-      });
-      dispatch({ type: PlaybackActionType.SetPlaying, isPlaying: false });
-    }
-  }, [syncPlaybackState]);
-
   const pause = useCallback(async () => {
-    dispatch({ type: PlaybackActionType.SetPlaying, isPlaying: false });
+    dispatch({
+      type: PlaybackActionType.SetPlaying,
+      isPlaying: false,
+      at: performance.now(),
+    });
     try {
       await spotifyService.pause();
-      setTimeout(() => void syncPlaybackState(), 100);
-    } catch {
+    } catch (err) {
       dispatch({
         type: PlaybackActionType.SetError,
-        error: "Failed to pause playback.",
+        error: describeError(err, "Failed to pause playback."),
       });
-      dispatch({ type: PlaybackActionType.SetPlaying, isPlaying: true });
+      dispatch({
+        type: PlaybackActionType.SetPlaying,
+        isPlaying: true,
+        at: performance.now(),
+      });
     }
-  }, [syncPlaybackState]);
+  }, []);
 
   const skipNext = useCallback(async () => {
     try {
       await spotifyService.skipNext();
-      setTimeout(() => void syncPlaybackState(), 100);
-    } catch {
+      await runSync();
+    } catch (err) {
       dispatch({
         type: PlaybackActionType.SetError,
-        error: "Failed to skip to next track.",
+        error: describeError(err, "Failed to skip to next track."),
       });
     }
-  }, [syncPlaybackState]);
+  }, [runSync]);
 
   const skipPrevious = useCallback(async () => {
     try {
       await spotifyService.skipPrevious();
-      setTimeout(() => void syncPlaybackState(), 100);
-    } catch {
+      await runSync();
+    } catch (err) {
       dispatch({
         type: PlaybackActionType.SetError,
-        error: "Failed to skip to previous track.",
+        error: describeError(err, "Failed to skip to previous track."),
       });
     }
-  }, [syncPlaybackState]);
+  }, [runSync]);
 
   const toggleShuffle = useCallback(async () => {
     // Optimistic update
@@ -288,10 +317,10 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
         type: PlaybackActionType.SetShuffle,
         shuffleState: result.newShuffleState,
       });
-    } catch {
+    } catch (err) {
       dispatch({
         type: PlaybackActionType.SetError,
-        error: "Failed to toggle shuffle.",
+        error: describeError(err, "Failed to toggle shuffle."),
       });
       // Revert optimistic update
       dispatch({
@@ -304,35 +333,40 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   const restart = useCallback(async () => {
     try {
       await spotifyService.restart();
-      dispatch({ type: PlaybackActionType.SetProgress, progressMs: 0 });
-      setTimeout(() => void syncPlaybackState(), 100);
-    } catch {
+      dispatch({
+        type: PlaybackActionType.SetProgress,
+        progressMs: 0,
+        at: performance.now(),
+      });
+    } catch (err) {
       dispatch({
         type: PlaybackActionType.SetError,
-        error: "Failed to restart track.",
+        error: describeError(err, "Failed to restart track."),
       });
     }
-  }, [syncPlaybackState]);
+  }, []);
 
   const seekTo = useCallback(
     async (positionMs: number) => {
-      // Optimistic update
+      // Optimistic update — the suppression window keeps the next sync from
+      // snapping the thumb back before Spotify has applied the seek.
       dispatch({
         type: PlaybackActionType.SetProgress,
         progressMs: positionMs,
+        at: performance.now(),
       });
       try {
         await spotifyService.seek(positionMs);
-      } catch {
+      } catch (err) {
         dispatch({
           type: PlaybackActionType.SetError,
-          error: "Failed to seek.",
+          error: describeError(err, "Failed to seek."),
         });
         // Sync to get the real position back
-        void syncPlaybackState();
+        await runSync();
       }
     },
-    [syncPlaybackState],
+    [runSync],
   );
 
   const clearError = useCallback(() => {
@@ -341,8 +375,6 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
 
   /**
    * Fetches the user's playlists from the backend.
-   * Also adds an "Unknown Playlist" entry if the currently active playlist
-   * is not found in the user's list.
    */
   const fetchPlaylists = useCallback(async () => {
     try {
@@ -355,8 +387,9 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   }, []);
 
   /**
-   * Switches playback to a different playlist, then fast-polls for state sync.
-   * Polling intervals: 100ms, 300ms, 600ms, 1000ms (Spotify needs time to update).
+   * Switches playback to a different playlist, then polls until Spotify reports
+   * the new context — stopping as soon as it does rather than always burning
+   * the full ladder of delays.
    */
   const changePlaylist = useCallback(
     async (playlistId: string) => {
@@ -367,9 +400,11 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
           selectedPlaylistId: playlistId,
         });
 
-        // Pre-fetch the new playlist image immediately
+        // Pre-fetch the new playlist image immediately, and record it so the syncs
+        // that follow do not fetch the same artwork again.
         try {
           const imageUrl = await spotifyService.getPlaylistImage(playlistId);
+          loadedPlaylistImageIdRef.current = playlistId;
           dispatch({
             type: PlaybackActionType.SetPlaylistImage,
             playlistImageUrl: imageUrl,
@@ -378,20 +413,21 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
           console.warn("Failed to fetch playlist image after switch");
         }
 
-        // Fast-poll for state change
-        const timeouts = [100, 300, 600, 1000];
-        for (const timeout of timeouts) {
-          await new Promise((r) => setTimeout(r, timeout));
-          await syncPlaybackState();
+        // Bounded poll-until-changed
+        const targetUri = `spotify:playlist:${playlistId}`;
+        for (const pollDelay of PLAYLIST_SWITCH_POLL_DELAYS) {
+          await delay(pollDelay);
+          const outcome = await runSync();
+          if (outcome?.contextUri === targetUri) break;
         }
-      } catch {
+      } catch (err) {
         dispatch({
           type: PlaybackActionType.SetError,
-          error: "Failed to change playlist.",
+          error: describeError(err, "Failed to change playlist."),
         });
       }
     },
-    [syncPlaybackState],
+    [runSync],
   );
 
   const value: PlaybackContextValue = {
@@ -406,7 +442,6 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     toggleShuffle,
     restart,
     seekTo,
-    dispatch,
     clearError,
   };
 

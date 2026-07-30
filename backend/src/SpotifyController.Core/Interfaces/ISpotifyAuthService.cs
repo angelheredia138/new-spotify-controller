@@ -1,4 +1,5 @@
 using SpotifyController.Core.Models;
+using SpotifyController.Core.Exceptions;
 
 namespace SpotifyController.Core.Interfaces;
 
@@ -8,10 +9,10 @@ namespace SpotifyController.Core.Interfaces;
 public interface ISpotifyAuthService
 {
     /// <summary>
-    /// Builds the Spotify authorization URL that the user should be redirected to.
+    /// Builds the Spotify authorization URL and the OAuth state that must accompany it.
     /// </summary>
-    /// <returns>The authorization URL response.</returns>
-    LoginUrlResponse GetLoginUrl();
+    /// <returns>The authorize URL and its state parameter.</returns>
+    LoginChallenge CreateLoginChallenge();
 
     /// <summary>
     /// Exchanges an authorization code for Spotify access and refresh tokens.
@@ -19,6 +20,7 @@ public interface ISpotifyAuthService
     /// <param name="code">The authorization code from Spotify's OAuth redirect.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The token response containing access and refresh tokens.</returns>
+    /// <exception cref="SpotifyAuthException">Spotify rejected the code exchange.</exception>
     Task<SpotifyTokenResponse> ExchangeCodeAsync(string code, CancellationToken cancellationToken);
 
     /// <summary>
@@ -27,6 +29,11 @@ public interface ISpotifyAuthService
     /// <param name="refreshToken">The refresh token to use.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The new token response.</returns>
+    /// <exception cref="SpotifyAuthException">
+    /// Spotify rejected the request. Callers must inspect
+    /// <see cref="SpotifyAuthException.IsGrantRejected"/> before destroying a session:
+    /// only a rejected grant is permanent, and everything else is transient.
+    /// </exception>
     Task<SpotifyTokenResponse> RefreshTokenAsync(string refreshToken, CancellationToken cancellationToken);
 
     /// <summary>
@@ -35,5 +42,6 @@ public interface ISpotifyAuthService
     /// <param name="accessToken">A valid Spotify access token.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The user's Spotify profile.</returns>
+    /// <exception cref="SpotifyApiException">Spotify returned a non-success status.</exception>
     Task<SpotifyUserProfile> GetCurrentUserAsync(string accessToken, CancellationToken cancellationToken);
 }

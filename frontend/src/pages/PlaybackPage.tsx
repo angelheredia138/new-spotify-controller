@@ -25,7 +25,6 @@ export function PlaybackPage() {
     currentTrack,
     isPlaying,
     shuffleState,
-    progressMs,
     durationMs,
     volumePercent,
     isLoading,
@@ -41,8 +40,8 @@ export function PlaybackPage() {
     clearError,
   } = usePlayback();
 
-  // Start local progress timer + 3s sync interval
-  useProgressTimer();
+  // Continuous sync loop + derived playback position for the progress bar
+  const progressMs = useProgressTimer();
 
   // Volume control with debounce + mute
   const { volume, isMuted, onVolumeChange, onMuteToggle } =

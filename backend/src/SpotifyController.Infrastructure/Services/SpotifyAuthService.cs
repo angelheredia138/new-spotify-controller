@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SpotifyController.Core.Configuration;
 using SpotifyController.Core.Constants;
+using SpotifyController.Core.Exceptions;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
 using SpotifyController.Infrastructure.Models;
@@ -20,6 +21,11 @@ namespace SpotifyController.Infrastructure.Services;
 /// </summary>
 public class SpotifyAuthService : ISpotifyAuthService
 {
+    /// <summary>
+    /// Bytes of entropy in the generated OAuth state parameter.
+    /// </summary>
+    private const int StateEntropyBytes = 32;
+
     private readonly HttpClient HttpClient;
     private readonly SpotifyOptions Options;
     private readonly ILogger<SpotifyAuthService> Logger;
@@ -46,9 +52,9 @@ public class SpotifyAuthService : ISpotifyAuthService
     }
 
     /// <inheritdoc />
-    public LoginUrlResponse GetLoginUrl()
+    public LoginChallenge CreateLoginChallenge()
     {
-        var state = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+        var state = Convert.ToBase64String(RandomNumberGenerator.GetBytes(StateEntropyBytes))
             .Replace("+", "-")
             .Replace("/", "_")
             .TrimEnd('=');
@@ -63,7 +69,7 @@ public class SpotifyAuthService : ISpotifyAuthService
         var url = $"{SpotifyConstants.AuthorizeUrl}?{queryParams}";
 
         Logger.LogInformation("Generated Spotify login URL");
-        return new LoginUrlResponse { Url = url, State = state };
+        return new LoginChallenge { Url = url, State = state };
     }
 
     /// <inheritdoc />
@@ -78,33 +84,16 @@ public class SpotifyAuthService : ISpotifyAuthService
             ["redirect_uri"] = Options.RedirectUri
         });
 
-        var request = new HttpRequestMessage(HttpMethod.Post, SpotifyConstants.TokenUrl)
-        {
-            Content = requestBody
-        };
-
-        AddClientAuthHeader(request);
-
-        var response = await HttpClient.SendAsync(request, cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogError("Token exchange failed: {StatusCode} - {Body}", response.StatusCode, errorBody);
-            throw new HttpRequestException($"Spotify token exchange failed: {response.StatusCode}");
-        }
-
-        var tokenResponse = await response.Content.ReadFromJsonAsync<SpotifyTokenDto>(JsonOptions, cancellationToken)
-            ?? throw new InvalidOperationException("Failed to deserialize Spotify token response");
+        var tokens = await SendTokenRequestAsync(requestBody, "Token exchange", cancellationToken);
 
         Logger.LogInformation("Successfully exchanged code for tokens");
 
         return new SpotifyTokenResponse
         {
-            AccessToken = tokenResponse.AccessToken,
-            RefreshToken = tokenResponse.RefreshToken ?? string.Empty,
-            ExpiresIn = tokenResponse.ExpiresIn,
-            TokenType = tokenResponse.TokenType
+            AccessToken = tokens.AccessToken,
+            RefreshToken = tokens.RefreshToken ?? string.Empty,
+            ExpiresIn = tokens.ExpiresIn,
+            TokenType = tokens.TokenType
         };
     }
 
@@ -119,33 +108,17 @@ public class SpotifyAuthService : ISpotifyAuthService
             ["refresh_token"] = refreshToken
         });
 
-        var request = new HttpRequestMessage(HttpMethod.Post, SpotifyConstants.TokenUrl)
-        {
-            Content = requestBody
-        };
-
-        AddClientAuthHeader(request);
-
-        var response = await HttpClient.SendAsync(request, cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogError("Token refresh failed: {StatusCode} - {Body}", response.StatusCode, errorBody);
-            throw new HttpRequestException($"Spotify token refresh failed: {response.StatusCode}");
-        }
-
-        var tokenResponse = await response.Content.ReadFromJsonAsync<SpotifyTokenDto>(JsonOptions, cancellationToken)
-            ?? throw new InvalidOperationException("Failed to deserialize Spotify token response");
+        var tokens = await SendTokenRequestAsync(requestBody, "Token refresh", cancellationToken);
 
         Logger.LogInformation("Successfully refreshed access token");
 
         return new SpotifyTokenResponse
         {
-            AccessToken = tokenResponse.AccessToken,
-            RefreshToken = tokenResponse.RefreshToken ?? refreshToken,
-            ExpiresIn = tokenResponse.ExpiresIn,
-            TokenType = tokenResponse.TokenType
+            AccessToken = tokens.AccessToken,
+            // Spotify only returns a new refresh token when it rotates one.
+            RefreshToken = tokens.RefreshToken ?? refreshToken,
+            ExpiresIn = tokens.ExpiresIn,
+            TokenType = tokens.TokenType
         };
     }
 
@@ -158,26 +131,87 @@ public class SpotifyAuthService : ISpotifyAuthService
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         var response = await HttpClient.SendAsync(request, cancellationToken);
+        await SpotifyResponseGuard.EnsureSuccessAsync(response, "Fetch user profile", Logger, cancellationToken);
 
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogError("Failed to fetch user profile: {StatusCode} - {Body}", response.StatusCode, errorBody);
-            throw new HttpRequestException($"Spotify profile fetch failed: {response.StatusCode}");
-        }
-
-        var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+        var user = await response.Content.ReadFromJsonAsync<SpotifyUserDto>(JsonOptions, cancellationToken);
 
         var profile = new SpotifyUserProfile
         {
-            DisplayName = json.GetProperty("display_name").GetString() ?? string.Empty,
-            Email = json.TryGetProperty("email", out var email) ? email.GetString() ?? string.Empty : string.Empty,
-            SpotifyId = json.GetProperty("id").GetString() ?? string.Empty,
-            ImageUrl = ExtractImageUrl(json)
+            DisplayName = user?.DisplayName ?? string.Empty,
+            Email = user?.Email ?? string.Empty,
+            SpotifyId = user?.Id ?? string.Empty,
+            ImageUrl = user?.Images?.FirstOrDefault(image => !string.IsNullOrEmpty(image?.Url))?.Url
         };
 
         Logger.LogInformation("Successfully fetched profile for user: {DisplayName}", profile.DisplayName);
         return profile;
+    }
+
+    /// <summary>
+    /// Posts to Spotify's token endpoint and translates failures into a typed exception
+    /// carrying the status and OAuth error code.
+    /// </summary>
+    /// <param name="requestBody">The form-encoded grant request.</param>
+    /// <param name="operation">A short description used in logs and messages.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The deserialized token payload.</returns>
+    /// <exception cref="SpotifyAuthException">Spotify returned a non-success status.</exception>
+    private async Task<SpotifyTokenDto> SendTokenRequestAsync(
+        FormUrlEncodedContent requestBody,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, SpotifyConstants.TokenUrl)
+        {
+            Content = requestBody
+        };
+
+        AddClientAuthHeader(request);
+
+        var response = await HttpClient.SendAsync(request, cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            var errorCode = ParseTokenErrorCode(errorBody);
+
+            Logger.LogError(
+                "{Operation} failed: {StatusCode} - {Body}",
+                operation,
+                response.StatusCode,
+                errorBody);
+
+            throw new SpotifyAuthException(
+                response.StatusCode,
+                $"{operation} failed: {(int)response.StatusCode} {response.StatusCode}",
+                errorCode);
+        }
+
+        return await response.Content.ReadFromJsonAsync<SpotifyTokenDto>(JsonOptions, cancellationToken)
+            ?? throw new SpotifyAuthException(
+                response.StatusCode,
+                $"{operation} returned a token response that could not be read");
+    }
+
+    /// <summary>
+    /// Reads the OAuth <c>error</c> code from a token endpoint failure body.
+    /// This is what distinguishes a permanently dead grant from a transient failure.
+    /// </summary>
+    private static string? ParseTokenErrorCode(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<SpotifyTokenErrorDto>(body, JsonOptions)?.Error;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -189,22 +223,4 @@ public class SpotifyAuthService : ISpotifyAuthService
             Encoding.UTF8.GetBytes($"{Options.ClientId}:{Options.ClientSecret}"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credentials);
     }
-
-    /// <summary>
-    /// Extracts the first image URL from the Spotify user profile response.
-    /// </summary>
-    private static string? ExtractImageUrl(JsonElement json)
-    {
-        if (json.TryGetProperty("images", out var images) && images.GetArrayLength() > 0)
-        {
-            var firstImage = images[0];
-            if (firstImage.TryGetProperty("url", out var url))
-            {
-                return url.GetString();
-            }
-        }
-
-        return null;
-    }
-
 }

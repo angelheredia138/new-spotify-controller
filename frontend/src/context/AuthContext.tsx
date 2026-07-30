@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { SpotifyUserProfile } from "../models/auth";
 import * as authService from "../services/authService";
+import { ApiError } from "../services/apiError";
 
 /** The shape of the auth state managed by the context. */
 interface AuthState {
@@ -22,7 +23,7 @@ export const AuthActionType = {
   AuthStart: "AUTH_START",
   AuthSuccess: "AUTH_SUCCESS",
   AuthFailure: "AUTH_FAILURE",
-  AuthNotAuthenticated: "AUTH_NOT_AUTHENTICATED",
+  AuthCheckFailed: "AUTH_CHECK_FAILED",
   Logout: "LOGOUT",
   ClearError: "CLEAR_ERROR",
 } as const;
@@ -32,7 +33,12 @@ type AuthAction =
   | { type: typeof AuthActionType.AuthStart }
   | { type: typeof AuthActionType.AuthSuccess; user: SpotifyUserProfile }
   | { type: typeof AuthActionType.AuthFailure; error: string }
-  | { type: typeof AuthActionType.AuthNotAuthenticated }
+  | {
+      type: typeof AuthActionType.AuthCheckFailed;
+      /** True only for a 401 — the one response that proves the session is gone. */
+      sessionGone: boolean;
+      error: string;
+    }
   | { type: typeof AuthActionType.Logout }
   | { type: typeof AuthActionType.ClearError };
 
@@ -69,12 +75,24 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         isLoading: false,
         error: action.error,
       };
-    case AuthActionType.AuthNotAuthenticated:
+    case AuthActionType.AuthCheckFailed:
+      if (action.sessionGone) {
+        return { isAuthenticated: false, user: null, isLoading: false, error: null };
+      }
+
+      // The check could not be completed — the backend is down, the Wi-Fi dropped,
+      // Spotify is unreachable. None of that is proof the session ended, so a user
+      // who is already logged in stays logged in.
+      if (state.isAuthenticated) {
+        return { ...state, isLoading: false };
+      }
+
+      // Nothing to preserve: this was the first check and it failed.
       return {
         isAuthenticated: false,
         user: null,
         isLoading: false,
-        error: null,
+        error: action.error,
       };
     case AuthActionType.Logout:
       return {
@@ -109,8 +127,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       const user = await authService.getMe();
       dispatch({ type: AuthActionType.AuthSuccess, user });
-    } catch {
-      dispatch({ type: AuthActionType.AuthNotAuthenticated });
+    } catch (err) {
+      // Whether this ends the session depends on state the reducer already holds,
+      // so report what happened and let it decide.
+      dispatch({
+        type: AuthActionType.AuthCheckFailed,
+        sessionGone: err instanceof ApiError && err.status === 401,
+        error:
+          err instanceof ApiError
+            ? err.message
+            : "Could not reach the server. Retrying shortly.",
+      });
     }
   }, []);
 

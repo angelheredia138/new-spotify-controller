@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
-using SpotifyController.Core.Exceptions;
+using Microsoft.Extensions.Options;
+using SpotifyController.Core.Configuration;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
 
@@ -19,13 +20,15 @@ public class PlaylistsController : SpotifyControllerBase
     /// <param name="playlistService">The Spotify playlist service.</param>
     /// <param name="sessionManager">The session manager interface.</param>
     /// <param name="authService">The Spotify authentication service.</param>
+    /// <param name="sessionOptions">The session options.</param>
     /// <param name="logger">The logger instance.</param>
     public PlaylistsController(
         ISpotifyPlaylistService playlistService,
         ISessionManager sessionManager,
         ISpotifyAuthService authService,
+        IOptions<SessionSettings> sessionOptions,
         ILogger<PlaylistsController> logger)
-        : base(sessionManager, authService, logger)
+        : base(sessionManager, authService, sessionOptions, logger)
     {
         PlaylistService = playlistService;
     }
@@ -36,84 +39,26 @@ public class PlaylistsController : SpotifyControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The list of the user's playlists.</returns>
     [HttpGet]
-    public async Task<ActionResult<PlaylistListResponse>> GetPlaylists(CancellationToken cancellationToken)
-    {
-        var accessToken = await GetValidatedTokenAsync(cancellationToken);
-        if (accessToken == null) return Unauthorized(new { Error = "No active session." });
-
-        try
-        {
-            var playlists = await PlaylistService.GetUserPlaylistsAsync(accessToken, cancellationToken);
-            return Ok(playlists);
-        }
-        catch (SpotifyRateLimitException ex)
-        {
-            return RateLimitResponse(ex);
-        }
-        catch (HttpRequestException)
-        {
-            var refreshedToken = await TryRefreshTokenAsync(cancellationToken);
-            if (refreshedToken == null) return Unauthorized(new { Error = "Session expired." });
-
-            try
-            {
-                var playlists = await PlaylistService.GetUserPlaylistsAsync(refreshedToken, cancellationToken);
-                return Ok(playlists);
-            }
-            catch (SpotifyRateLimitException retryEx)
-            {
-                return RateLimitResponse(retryEx);
-            }
-            catch (Exception retryEx)
-            {
-                Logger.LogError(retryEx, "GetPlaylists failed after token refresh");
-                return StatusCode(500, new { Error = "Failed to get playlists." });
-            }
-        }
-    }
+    [ProducesResponseType<PlaylistListResponse>(StatusCodes.Status200OK)]
+    public Task<IActionResult> GetPlaylists(CancellationToken cancellationToken) =>
+        ExecuteAsync(
+            (token, ct) => PlaylistService.GetUserPlaylistsAsync(token, ct),
+            Ok,
+            cancellationToken);
 
     /// <summary>
     /// Gets the cover image URL for a specific playlist.
     /// </summary>
     /// <param name="id">The Spotify playlist ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The playlist image URL.</returns>
+    /// <returns>The playlist image URL, or 204 if the playlist has no cover.</returns>
     [HttpGet("{id}/image")]
-    public async Task<IActionResult> GetPlaylistImage(string id, CancellationToken cancellationToken)
-    {
-        var accessToken = await GetValidatedTokenAsync(cancellationToken);
-        if (accessToken == null) return Unauthorized(new { Error = "No active session." });
-
-        try
-        {
-            var imageUrl = await PlaylistService.GetPlaylistImageAsync(accessToken, id, cancellationToken);
-            if (imageUrl == null) return NoContent();
-            return Ok(new { ImageUrl = imageUrl });
-        }
-        catch (SpotifyRateLimitException ex)
-        {
-            return RateLimitResponse(ex);
-        }
-        catch (HttpRequestException)
-        {
-            var refreshedToken = await TryRefreshTokenAsync(cancellationToken);
-            if (refreshedToken == null) return Unauthorized(new { Error = "Session expired." });
-
-            try
-            {
-                var imageUrl = await PlaylistService.GetPlaylistImageAsync(refreshedToken, id, cancellationToken);
-                if (imageUrl == null) return NoContent();
-                return Ok(new { ImageUrl = imageUrl });
-            }
-            catch (SpotifyRateLimitException retryEx)
-            {
-                return RateLimitResponse(retryEx);
-            }
-            catch (Exception retryEx)
-            {
-                Logger.LogError(retryEx, "GetPlaylistImage failed after token refresh");
-                return StatusCode(500, new { Error = "Failed to get playlist image." });
-            }
-        }
-    }
+    [ProducesResponseType<PlaylistImageResponse>(StatusCodes.Status200OK)]
+    public Task<IActionResult> GetPlaylistImage(string id, CancellationToken cancellationToken) =>
+        ExecuteAsync(
+            (token, ct) => PlaylistService.GetPlaylistImageAsync(token, id, ct),
+            imageUrl => imageUrl == null
+                ? NoContent()
+                : Ok(new PlaylistImageResponse { ImageUrl = imageUrl }),
+            cancellationToken);
 }

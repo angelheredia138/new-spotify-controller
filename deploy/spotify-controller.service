@@ -5,10 +5,18 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=angel
-WorkingDirectory=/home/angel/spotify-controller
-ExecStart=/home/angel/spotify-controller/SpotifyController.Api
+
+# __APP_USER__ and __APP_DIR__ are substituted by setup-pi.sh at install time.
+User=__APP_USER__
+WorkingDirectory=__APP_DIR__
+ExecStart=__APP_DIR__/SpotifyController.Api
+
 Environment=ASPNETCORE_ENVIRONMENT=Production
+
+# Bind all interfaces. Kestrel's default is http://localhost:5000, which listens on
+# loopback only — the app would be unreachable from anything but the Pi itself.
+Environment=ASPNETCORE_URLS=http://0.0.0.0:5000
+
 Environment=DOTNET_gcServer=0
 Restart=on-failure
 RestartSec=5

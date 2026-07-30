@@ -49,10 +49,12 @@ export function CallbackPage() {
         navigate("/", { replace: true });
       })
       .catch((err) => {
+        // `hasExchanged` deliberately stays true. An authorization code is
+        // single-use, so retrying it only replaces a clear error with a
+        // confusing second one.
         setErrorMessage(
           err instanceof Error ? err.message : "Authentication failed.",
         );
-        hasExchanged.current = false;
       });
   }, [searchParams, checkSession, navigate]);
 
