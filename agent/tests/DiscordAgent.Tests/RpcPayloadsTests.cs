@@ -43,6 +43,30 @@ public class RpcPayloadsTests
     }
 
     [Fact]
+    public void TheCallersOwnAvatarBeatsTheNotificationIcon()
+    {
+        var withAvatar = CallNotification.Replace("\"avatar\": null", "\"avatar\": \"hash123\"");
+
+        var call = RpcPayloads.TryParseIncomingCall(Parse(withAvatar), SelfId, Now);
+
+        Assert.Equal("https://cdn.discordapp.com/avatars/668907344385540096/hash123.png?size=128", call!.From.AvatarUrl);
+    }
+
+    [Fact]
+    public void AGenericAssetIconFallsBackToTheDefaultAvatarTheCallWillShow()
+    {
+        // Captured live: a caller with no custom avatar gets a generic asset as icon_url,
+        // which renders blank.
+        var generic = CallNotification.Replace(
+            "https://cdn.discordapp.com/avatars/668907344385540096/abc.webp?size=128",
+            "https://discord.com/assets/320d5a40d309f942.png");
+
+        var call = RpcPayloads.TryParseIncomingCall(Parse(generic), SelfId, Now);
+
+        Assert.StartsWith("https://cdn.discordapp.com/embed/avatars/", call!.From.AvatarUrl);
+    }
+
+    [Fact]
     public void AChatMessageIsNotAnIncomingCall()
     {
         var chat = CallNotification.Replace("\"type\": 3", "\"type\": 0").Replace("started a call.", "hey");

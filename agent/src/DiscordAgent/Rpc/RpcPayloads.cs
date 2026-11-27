@@ -88,9 +88,13 @@ public static class RpcPayloads
             return null;
         }
 
-        // The notification's icon is the caller's avatar at a sensible size; prefer it.
+        // The caller's own avatar (from author) matches what the participant list shows
+        // once the call is joined. The notification icon is used only when the author has
+        // no avatar of their own and the icon is a real user avatar: for a caller with the
+        // default avatar Discord sends a generic asset (discord.com/assets/…) that renders
+        // as a blank image. (Seen live, 2026-11-27.)
         var icon = GetString(data, "icon_url");
-        if (!string.IsNullOrEmpty(icon))
+        if (GetString(author, "avatar") == null && IsUserAvatarUrl(icon))
         {
             caller = caller with { AvatarUrl = icon };
         }
@@ -216,6 +220,12 @@ public static class RpcPayloads
                && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+    }
+
+    private static bool IsUserAvatarUrl(string? url)
+    {
+        return url != null
+               && url.StartsWith("https://cdn.discordapp.com/avatars/", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string BuildAvatarUrl(string userId, string? avatarHash)

@@ -544,6 +544,32 @@ The backend half is built: `agent/` (a Windows worker; see [`agent/README.md`](.
 - This closes §8.4 point 5. Points 2–3 (bind and firewall the agent's port) are moot
   because the PC listens on nothing.
 
-### 14.4 Still untested
+### 14.4 Kiosk UI (prompt 11)
+
+Built in `frontend/src/{models,services,context,components}/discord*`. State comes only
+from the `/api/discord/events` push; commands return 204 and never write state. Verified
+on the Pi's touchscreen with a real DM call from a second account:
+
+- The incoming-call screen appeared about 0.2 s after the ring.
+- **Answer was tapped on the Pi.** This is the first command sent through the Pi with
+  the kiosk's real session.
+- Mute, deafen, per-person local mute and leave all worked through the call bar and sheet.
+- Stopping the agent showed "Discord agent isn't running on the PC" at once, and the
+  status cleared on its own when the agent returned.
+
+Two fixes came out of this test:
+
+- **A caller with Discord's default avatar showed a blank picture.** Their
+  `NOTIFICATION_CREATE` `icon_url` is a generic `discord.com/assets/…` image. The agent
+  now uses the caller's own avatar and accepts `icon_url` only when it's a real avatar
+  link. The frontend also falls back to the caller's initial if any avatar fails to load.
+- **Restarting the Pi service took the full 30 s shutdown timeout** whenever the agent
+  link or a browser stream was open. Both now end on `ApplicationStopping`, and the agent
+  link closes cleanly.
+
+Per-person volume wasn't exercised from the touchscreen; it was verified through the API
+in §14.1.
+
+### 14.5 Still untested
 
 Group DM rings (risk 5; needs a third account), the voice-settings lock error's exact wording (risk 4; needs a competing RPC app; matched on "lock" until it is seen), and expiry of the grant over a real 7-day gap (the refresh path itself is proven).

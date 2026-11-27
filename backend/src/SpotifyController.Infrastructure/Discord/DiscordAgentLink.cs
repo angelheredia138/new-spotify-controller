@@ -224,7 +224,9 @@ public sealed class DiscordAgentLink : IDiscordAgentLink, IAgentCommandSender
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // The Pi is shutting down.
+                // The Pi is shutting down. Say so, so the agent reconnects promptly rather
+                // than waiting out its receive timeout.
+                await TryCloseAsync();
                 return DiscordAgentLinkState.Offline;
             }
             catch (Exception ex)

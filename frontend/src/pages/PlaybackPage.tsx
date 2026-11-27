@@ -10,6 +10,7 @@ import { PlaybackControls } from "../components/playback/PlaybackControls";
 import { VolumeControl } from "../components/playback/VolumeControl";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { ErrorMessage } from "../components/ErrorMessage";
+import { DiscordLayer } from "../components/discord/DiscordLayer";
 import {
   AnimatedBackground,
   type SwipeDirection,
@@ -121,6 +122,9 @@ export function PlaybackPage() {
             />
           </div>
         )}
+
+        {/* Discord call control: status, call bar, sheet, incoming-call overlay */}
+        <DiscordLayer />
 
         {/* Main content: pushes everything to the bottom */}
         <div className="flex flex-1 flex-col justify-end p-4 pb-4 sm:p-6 sm:pb-8">

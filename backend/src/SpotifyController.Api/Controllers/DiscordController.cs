@@ -33,6 +33,7 @@ public class DiscordController : ControllerBase
     private readonly DiscordAgentOptions Options;
     private readonly JsonSerializerOptions SerializerOptions;
     private readonly IHostEnvironment Environment;
+    private readonly IHostApplicationLifetime Lifetime;
     private readonly ILogger<DiscordController> Logger;
 
     /// <summary>
@@ -45,6 +46,7 @@ public class DiscordController : ControllerBase
     /// <param name="options">The Discord agent options.</param>
     /// <param name="jsonOptions">MVC's JSON options, so pushed state matches REST responses exactly.</param>
     /// <param name="environment">The host environment.</param>
+    /// <param name="lifetime">The application lifetime; long-lived sockets end when it starts stopping.</param>
     /// <param name="logger">The logger instance.</param>
     public DiscordController(
         IDiscordService discordService,
@@ -54,6 +56,7 @@ public class DiscordController : ControllerBase
         IOptions<DiscordAgentOptions> options,
         IOptions<JsonOptions> jsonOptions,
         IHostEnvironment environment,
+        IHostApplicationLifetime lifetime,
         ILogger<DiscordController> logger)
     {
         DiscordService = discordService;
@@ -63,6 +66,7 @@ public class DiscordController : ControllerBase
         Options = options.Value;
         SerializerOptions = jsonOptions.Value.JsonSerializerOptions;
         Environment = environment;
+        Lifetime = lifetime;
         Logger = logger;
     }
 
@@ -175,7 +179,9 @@ public class DiscordController : ControllerBase
 
         using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
         using var subscription = StateStream.Subscribe();
-        using var relay = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // Ends on shutdown too: an open stream would otherwise hold the host for its full
+        // shutdown timeout on every restart.
+        using var relay = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Lifetime.ApplicationStopping);
 
         var receive = WaitForCloseAsync(socket, relay.Token);
         var send = RelayStateAsync(socket, subscription, relay.Token);
@@ -234,7 +240,10 @@ public class DiscordController : ControllerBase
         }
 
         using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
-        await AgentLink.RunAsync(socket, HttpContext.RequestAborted);
+        using var linkLifetime = CancellationTokenSource.CreateLinkedTokenSource(
+            HttpContext.RequestAborted,
+            Lifetime.ApplicationStopping);
+        await AgentLink.RunAsync(socket, linkLifetime.Token);
         return new EmptyResult();
     }
 

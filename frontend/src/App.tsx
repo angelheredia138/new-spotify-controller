@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { PlaybackProvider } from "./context/PlaybackContext";
+import { DiscordProvider } from "./context/DiscordContext";
 import { LoginPage } from "./pages/LoginPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { PlaybackPage } from "./pages/PlaybackPage";
@@ -71,7 +72,9 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <PlaybackProvider>
-          <AppRoutes />
+          <DiscordProvider>
+            <AppRoutes />
+          </DiscordProvider>
         </PlaybackProvider>
       </AuthProvider>
     </BrowserRouter>

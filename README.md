@@ -13,6 +13,14 @@ A full-stack Spotify remote control built with React (TypeScript) and a C# .NET 
 - **Device Awareness** — Fetch available Spotify Connect devices and transfer playback to one.
 - **Durable Session** — The refresh token is persisted encrypted on disk, so a restart or a reboot comes back already authenticated.
 - **User Profile** — View logged-in user info with logout support.
+- **Discord Call Control** *(optional)*:
+  - A full-screen incoming-call screen for DM and group-DM calls, with Answer and Decline.
+  - A call bar and sheet with mute, deafen and leave.
+  - Per-person volume (−/+ steppers, 0–200%) and local mute.
+  - Live speaking rings.
+  - A distinct status for each failure: agent off, PC asleep, Discord closed, re-authorize needed.
+
+  It runs through a small agent on the PC ([`agent/`](agent/README.md)).
 
 ## Tech Stack
 
