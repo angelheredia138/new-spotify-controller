@@ -43,6 +43,16 @@ public class DiscordAgentOptions : IValidatableObject
     public bool RequireSpotifySession { get; set; } = true;
 
     /// <summary>
+    /// Whether the agent endpoint refuses connections that did not arrive over HTTPS.
+    /// <para>
+    /// Turn this on once Kestrel has an HTTPS endpoint for the agent. Without it, an agent
+    /// misconfigured with a <c>ws://</c> URL would still connect — sending the bearer
+    /// token across the LAN in the clear.
+    /// </para>
+    /// </summary>
+    public bool RequireHttps { get; set; }
+
+    /// <summary>
     /// How long to wait for the agent to answer a command. Longer than the agent's own
     /// 10-second Discord timeout, so its more specific error arrives first.
     /// </summary>

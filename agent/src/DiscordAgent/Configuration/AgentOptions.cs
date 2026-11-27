@@ -49,18 +49,38 @@ public class DiscordAppOptions
 /// <summary>
 /// The link from this agent to the Pi.
 /// </summary>
-public class PiLinkOptions
+public class PiLinkOptions : IValidatableObject
 {
+    /// <inheritdoc />
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!string.IsNullOrWhiteSpace(CertificateSha256) && Transport.CertificatePin.Parse(CertificateSha256) == null)
+        {
+            yield return new ValidationResult(
+                "Pi:CertificateSha256 must be a SHA-256 fingerprint (64 hex digits, colons optional).",
+                new[] { nameof(CertificateSha256) });
+        }
+    }
+
     /// <summary>
     /// The configuration section name.
     /// </summary>
     public const string SectionName = "Pi";
 
     /// <summary>
-    /// The Pi's agent endpoint, for example <c>ws://10.0.0.20:5000/api/discord/agent</c>.
+    /// The Pi's agent endpoint: <c>wss://10.0.0.49:5001/api/discord/agent</c> with TLS,
+    /// or <c>ws://…:5000/…</c> without (which sends the token in the clear).
     /// </summary>
     [Required(AllowEmptyStrings = false, ErrorMessage = "Pi:Url is required.")]
+    [RegularExpression(@"^wss?://.+", ErrorMessage = "Pi:Url must be a ws:// or wss:// URL.")]
     public string Url { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The SHA-256 fingerprint of the Pi's self-signed certificate, for <c>wss://</c>
+    /// URLs. When set, that exact certificate is accepted and nothing else; when empty,
+    /// ordinary certificate validation applies (which a self-signed certificate fails).
+    /// </summary>
+    public string CertificateSha256 { get; set; } = string.Empty;
 
     /// <summary>
     /// The shared bearer token. Must match <c>DiscordAgent:AgentToken</c> on the Pi.

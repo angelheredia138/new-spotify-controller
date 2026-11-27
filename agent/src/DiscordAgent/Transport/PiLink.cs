@@ -95,7 +95,13 @@ public class PiLink : BackgroundService
     {
         var backoff = new Backoff(Options.ReconnectInitialDelay, Options.ReconnectMaxDelay, jitterFraction: 0.25);
         var uri = new Uri(Options.Url);
+        var pin = CertificatePin.Parse(Options.CertificateSha256);
         string? lastFailure = null;
+
+        if (uri.Scheme == Uri.UriSchemeWs)
+        {
+            Logger.LogWarning("The Pi link is unencrypted (ws://); the agent token crosses the LAN in the clear");
+        }
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -105,6 +111,13 @@ public class PiLink : BackgroundService
                 using var socket = new ClientWebSocket();
                 socket.Options.SetRequestHeader("Authorization", "Bearer " + Options.AgentToken);
                 socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+
+                if (pin != null)
+                {
+                    // Accept the Pi's own certificate and nothing else.
+                    socket.Options.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+                        CertificatePin.Matches(certificate, pin);
+                }
 
                 using (var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken))
                 {
@@ -330,6 +343,8 @@ public class PiLink : BackgroundService
     {
         return exception switch
         {
+            WebSocketException { InnerException: HttpRequestException { InnerException: System.Security.Authentication.AuthenticationException } } =>
+                "the Pi presented a certificate that does not match Pi:CertificateSha256",
             WebSocketException { InnerException: HttpRequestException http } => http.Message,
             WebSocketException ws when ws.Message.Contains("'401'", StringComparison.Ordinal) =>
                 "the Pi rejected the agent token — check Pi:AgentToken matches DiscordAgent:AgentToken",

@@ -33,6 +33,7 @@ dotnet publish -c Release -r "$RUNTIME" --self-contained true -o "$OUTPUT_DIR"
 
 echo "==> Copying deploy scripts into publish folder..."
 cp "$SCRIPT_DIR/setup-pi.sh" "$OUTPUT_DIR/setup-pi.sh"
+cp "$SCRIPT_DIR/setup-discord.sh" "$OUTPUT_DIR/setup-discord.sh"
 cp "$SCRIPT_DIR/spotify-controller.service" "$OUTPUT_DIR/spotify-controller.service" 2>/dev/null || true
 cp "$SCRIPT_DIR/spotify-kiosk.desktop" "$OUTPUT_DIR/spotify-kiosk.desktop" 2>/dev/null || true
 

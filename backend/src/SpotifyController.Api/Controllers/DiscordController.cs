@@ -181,7 +181,7 @@ public class DiscordController : ControllerBase
         var send = RelayStateAsync(socket, subscription, relay.Token);
 
         await Task.WhenAny(receive, send);
-        relay.Cancel();
+        await relay.CancelAsync();
 
         try
         {
@@ -211,6 +211,18 @@ public class DiscordController : ControllerBase
         if (!HttpContext.WebSockets.IsWebSocketRequest)
         {
             return BadRequest(new ApiErrorResponse { Error = "This endpoint requires a WebSocket." });
+        }
+
+        // Checked before the token, so a token sent in the clear is never accepted —
+        // though by then it has crossed the network, which the log line says.
+        if (Options.RequireHttps && !Request.IsHttps)
+        {
+            Logger.LogWarning(
+                "Refused a plain-HTTP Discord agent connection from {RemoteAddress}; its token crossed the LAN unencrypted — use the wss:// endpoint",
+                HttpContext.Connection.RemoteIpAddress);
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                new ApiErrorResponse { Error = "The agent must connect over HTTPS.", Code = "DISCORD_AGENT_TLS_REQUIRED" });
         }
 
         if (!DiscordAgentLink.IsAuthorized(Request.Headers.Authorization.ToString(), Options.AgentToken))
