@@ -317,6 +317,22 @@ The app will be available at `http://127.0.0.1:5000` on the Pi.
 >
 > **But logging in only works from the Pi itself.** The OAuth redirect URI is a single fixed origin, `http://127.0.0.1:5000/callback`, and the `oauth_state` cookie is set on whichever host the browser used — so browsing from `<pi-ip>` and being redirected to `127.0.0.1` fails state validation every time. This is not a bug that can be worked around: Spotify requires HTTPS for any non-loopback redirect URI, so `http://<pi-ip>:5000/callback` cannot be registered in the dashboard at all. Log in once on the Pi; other devices can then watch and control it.
 
+### Optional: Discord call control
+
+This needs the Windows agent on the PC; full steps are in [`agent/README.md`](agent/README.md).
+In short, on the Pi:
+
+```bash
+echo "<agent token>" | sudo bash ~/spotify-controller/setup-discord.sh
+```
+
+Then, on the PC, put the URL and certificate fingerprint it prints into the agent's
+`appsettings.Local.json` and run `agent\install\install-agent.ps1`. The script adds an
+HTTPS endpoint on `:5001` that only the agent uses. The kiosk keeps `http://127.0.0.1:5000`.
+The token and certificate settings live in the root-only drop-in
+`/etc/systemd/system/spotify-controller.service.d/discord.conf`, so redeploying with
+`scp` doesn't touch them.
+
 ### Session persistence
 
 The refresh token is stored in `data/session.dat` next to the binary, encrypted with ASP.NET Core Data Protection. The encryption key ring lives beside it in `data/keys/` — both are created with owner-only permissions.

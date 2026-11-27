@@ -530,6 +530,20 @@ The backend half is built: `agent/` (a Windows worker; see [`agent/README.md`](.
 - **There is no event when a ring stops**, other than the caller leaving (above). The 60 s timeout is the fallback.
 - Discord applies `SET_VOICE_SETTINGS { deaf: true }` without reporting `mute: true`, even though deafening implicitly mutes. The UI should treat deafened as muted.
 
-### 14.3 Still untested
+### 14.3 Deployed (2026-11-27)
+
+- The Pi (Debian 12, aarch64) runs the new build. `deploy/setup-discord.sh` generated an
+  ECDSA P-256 certificate on the Pi and added a Kestrel HTTPS endpoint on `:5001` for the
+  agent, with `DiscordAgent:RequireHttps` on. Measured from the PC:
+  - The certificate fingerprint on the wire matches the one the script printed.
+  - A plain-HTTP agent upgrade gets `403 DISCORD_AGENT_TLS_REQUIRED`.
+  - The kiosk's `http://…:5000` is unchanged.
+- The agent is installed as the `DiscordAgent` logon Scheduled Task. It runs
+  windowless, and it connected over `wss://raspberrypi.local:5001` with the pinned
+  certificate. The link stayed up past both 45 s heartbeat timeouts.
+- This closes §8.4 point 5. Points 2–3 (bind and firewall the agent's port) are moot
+  because the PC listens on nothing.
+
+### 14.4 Still untested
 
 Group DM rings (risk 5; needs a third account), the voice-settings lock error's exact wording (risk 4; needs a competing RPC app; matched on "lock" until it is seen), and expiry of the grant over a real 7-day gap (the refresh path itself is proven).

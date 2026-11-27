@@ -26,26 +26,41 @@ See [`docs/DISCORD_FEASIBILITY.md`](../docs/DISCORD_FEASIBILITY.md) for why it w
 1. **Create a Discord application** at <https://discord.com/developers/applications>, using
    the Discord account you take calls on. The RPC scopes work only for the application's
    owner. Under **OAuth2**, add the redirect `http://127.0.0.1`.
-2. **Create `src/DiscordAgent/appsettings.Local.json`**. It's gitignored, and it holds
-   every secret:
+2. **Generate an agent token** of at least 32 random characters. In PowerShell 7:
+   `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(36))`.
+   Any password generator also works; use only letters, digits and `-_.~+/=`.
+3. **On the Pi, after `setup-pi.sh`**, enable Discord control. Pipe the token in so it
+   stays out of your shell history:
+
+   ```bash
+   echo "<agent token>" | sudo bash ~/spotify-controller/setup-discord.sh
+   ```
+
+   This script:
+   - generates a self-signed certificate on the Pi (its private key never leaves the Pi);
+   - adds an HTTPS endpoint on `:5001` for the agent, with the kiosk keeping
+     `http://…:5000`;
+   - enables Discord with `RequireHttps`, through a root-only systemd drop-in that holds
+     the token;
+   - prints the agent URL and the certificate fingerprint.
+4. **Create `src/DiscordAgent/appsettings.Local.json`** on the PC. It's gitignored, and it
+   holds every secret:
 
    ```json
    {
      "Discord": { "ClientId": "<application id>", "ClientSecret": "<client secret>" },
      "Pi": {
-       "Url": "ws://<pi address>:5000/api/discord/agent",
-       "AgentToken": "<at least 32 random characters>"
+       "Url": "wss://raspberrypi.local:5001/api/discord/agent",
+       "AgentToken": "<same token>",
+       "CertificateSha256": "<fingerprint printed by setup-discord.sh>"
      }
    }
    ```
 
-   Generate a token with
-   `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(36))`
-   in PowerShell 7, or any password generator.
-3. **On the Pi, enable Discord control** with the same token, using environment variables
-   in the systemd unit or a gitignored `appsettings.Production.json`:
-   `DiscordAgent__Enabled=true` and `DiscordAgent__AgentToken=<same token>`.
-4. **Install** from a normal (non-elevated) PowerShell, signed in as the Windows user who
+   The agent accepts exactly that certificate and nothing else, so the hostname in `Url`
+   doesn't need to match the certificate. A DHCP address change doesn't break the link
+   while `raspberrypi.local` resolves.
+5. **Install** from a normal (non-elevated) PowerShell, signed in as the Windows user who
    runs Discord:
 
    ```powershell
@@ -74,8 +89,14 @@ can't open it.
   `DISCORD_VOICE_SETTINGS_LOCKED`.
 - **The RPC scopes rely on an undocumented exemption for the application's owner.** If
   Discord withdraws it, the Pi reports `scopeRevoked` instead of crashing.
-- The agent ⇄ Pi link is plain `ws://`. Treat the token as visible to anything on the LAN
-  until the link moves to TLS.
+- **The agent ⇄ Pi link is TLS, pinned to the Pi's own certificate.** If the Pi's
+  certificate is regenerated (by deleting `data/tls/` and rerunning
+  `setup-discord.sh`), update `Pi:CertificateSha256` and rerun the installer. Until then
+  the agent logs a certificate mismatch and keeps retrying. The browser-facing API is
+  still plain HTTP on the LAN, behind the Spotify session cookie, exactly like the
+  Spotify endpoints.
+- **Rotating the token:** rerun `setup-discord.sh` on the Pi with the new token, update
+  `Pi:AgentToken` and rerun the installer.
 
 ## Operating
 
