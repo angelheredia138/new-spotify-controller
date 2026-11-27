@@ -1,0 +1,79 @@
+using DiscordAgent;
+using DiscordAgent.Auth;
+using DiscordAgent.Configuration;
+using DiscordAgent.Logging;
+using DiscordAgent.Rpc;
+using DiscordAgent.State;
+using DiscordAgent.Transport;
+using Microsoft.AspNetCore.DataProtection;
+
+// The logon task starts the agent with an arbitrary working directory, so configuration
+// must be found next to the binary rather than in the current directory.
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory
+});
+
+// Secrets (client secret, Pi link token) live in a gitignored local file.
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
+
+builder.Services.AddOptions<DiscordAppOptions>()
+    .Bind(builder.Configuration.GetSection(DiscordAppOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddOptions<PiLinkOptions>()
+    .Bind(builder.Configuration.GetSection(PiLinkOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddOptions<AgentStorageOptions>()
+    .Bind(builder.Configuration.GetSection(AgentStorageOptions.SectionName));
+
+var storage = builder.Configuration.GetSection(AgentStorageOptions.SectionName).Get<AgentStorageOptions>()
+    ?? new AgentStorageOptions();
+var dataDirectory = storage.ResolveDataDirectory();
+
+builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataDirectory, "logs")));
+
+// Keys encrypted with DPAPI: the token store is readable only by this Windows user,
+// which is also the only user whose Discord pipe the agent can open.
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(dataDirectory, "keys")))
+    .ProtectKeysWithDpapi()
+    .SetApplicationName("DiscordAgent");
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<DiscordPipeLocator>();
+builder.Services.AddSingleton<DiscordConnector>();
+builder.Services.AddSingleton<TokenStore>();
+builder.Services.AddSingleton<DiscordAuthenticator>();
+builder.Services.AddHttpClient<DiscordOAuthClient>();
+
+if (args.Contains("--authorize", StringComparer.OrdinalIgnoreCase))
+{
+    using var authorizeHost = builder.Build();
+    return await AuthorizeCommand.RunAsync(authorizeHost.Services, CancellationToken.None);
+}
+
+// One agent per Windows session. Two would race for Discord's 2-per-minute connection
+// budget and fight over the voice-settings lock.
+using var singleInstance = new Mutex(initiallyOwned: true, @"Local\DiscordAgent", out var isOnlyInstance);
+if (!isOnlyInstance)
+{
+    Console.Error.WriteLine("DiscordAgent is already running in this session.");
+    return 1;
+}
+
+builder.Services.AddSingleton<AgentEventBus>();
+builder.Services.AddSingleton<IAgentEventSink>(provider => provider.GetRequiredService<AgentEventBus>());
+builder.Services.AddSingleton<CallStateTracker>();
+builder.Services.AddSingleton<DiscordSessionService>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<DiscordSessionService>());
+builder.Services.AddSingleton<AgentCommandHandler>();
+builder.Services.AddHostedService<PiLink>();
+
+using var host = builder.Build();
+await host.RunAsync();
+return 0;

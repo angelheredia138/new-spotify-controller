@@ -1,0 +1,10 @@
+bin/
+obj/
+*.user
+.vs/
+
+## Secrets — the Discord client secret and the Pi link token live here, never in git
+appsettings.Local.json
+
+## Publish output from install-agent.ps1
+publish/

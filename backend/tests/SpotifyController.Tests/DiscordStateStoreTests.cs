@@ -1,0 +1,203 @@
+using Microsoft.Extensions.Options;
+using SpotifyController.Core.Configuration;
+using SpotifyController.Core.Models;
+using SpotifyController.Infrastructure.Discord;
+using Xunit;
+
+namespace SpotifyController.Tests;
+
+/// <summary>
+/// The store is where audit P1-8 is enforced for Discord: a late frame must never
+/// overwrite fresher state, and a dropped link must never look live.
+/// </summary>
+public class DiscordStateStoreTests
+{
+    private const string Instance = "agent-1";
+    private static readonly DiscordUserDto Self = new("1", "self", "Self", null);
+    private static readonly DiscordUserDto Friend = new("2", "friend", "Friend", null);
+
+    private static DiscordStateStore CreateConnectedStore()
+    {
+        var store = new DiscordStateStore(Options.Create(new DiscordAgentOptions { Enabled = true }));
+        store.SetLink(DiscordAgentLinkState.Connected);
+        return store;
+    }
+
+    private static AgentStateDto ReadyState(bool mute = false) => new(
+        new AgentStatusDto("ready", Self),
+        new VoiceSettingsDto(mute, false),
+        "VOICE_CONNECTED",
+        new CallDto("100", 1, null, null, new[]
+        {
+            new ParticipantDto(Self, true, 100, false, false, false, false),
+            new ParticipantDto(Friend, false, 100, false, false, false, false)
+        }),
+        null);
+
+    [Fact]
+    public void AStateIsStaleUntilTheFirstSnapshotArrives()
+    {
+        var store = CreateConnectedStore();
+        Assert.True(store.GetState().IsStale);
+
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+
+        var state = store.GetState();
+        Assert.False(state.IsStale);
+        Assert.Equal(DiscordClientState.Ready, state.Agent.Discord);
+        Assert.Equal(DiscordConnectionState.VoiceConnected, state.ConnectionState);
+        Assert.Equal(2, state.Call!.Participants.Count);
+    }
+
+    [Fact]
+    public void EventsAtOrBelowTheLastSeqAreDiscarded()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+
+        Assert.Equal(ApplyResult.Applied, store.Apply(new VoiceSettingsEvent(6, new VoiceSettingsDto(true, false))));
+        Assert.Equal(ApplyResult.Ignored, store.Apply(new VoiceSettingsEvent(6, new VoiceSettingsDto(false, false))));
+        Assert.Equal(ApplyResult.Ignored, store.Apply(new VoiceSettingsEvent(4, new VoiceSettingsDto(false, false))));
+
+        Assert.True(store.GetState().SelfMute);
+    }
+
+    [Fact]
+    public void ALateSnapshotCannotOverwriteNewerEvents()
+    {
+        // The getState response from a resync can arrive after events newer than it.
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+        store.Apply(new VoiceSettingsEvent(6, new VoiceSettingsDto(true, false)));
+
+        Assert.Equal(ApplyResult.Ignored, store.Apply(new SnapshotMessage(Instance, 5, ReadyState(mute: false))));
+
+        Assert.True(store.GetState().SelfMute);
+    }
+
+    [Fact]
+    public void ARestartedAgentsSnapshotIsAcceptedDespiteALowerSeq()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 500, ReadyState()));
+
+        Assert.Equal(ApplyResult.Applied, store.Apply(new SnapshotMessage("agent-2", 3, ReadyState(mute: true))));
+        Assert.Equal(ApplyResult.Applied, store.Apply(new VoiceSettingsEvent(4, new VoiceSettingsDto(false, false))));
+    }
+
+    [Fact]
+    public void AnEventBeforeAnySnapshotRequestsAResync()
+    {
+        var store = CreateConnectedStore();
+
+        Assert.Equal(ApplyResult.ResyncRequired, store.Apply(new VoiceSettingsEvent(1, new VoiceSettingsDto(true, false))));
+        Assert.Null(store.GetState().SelfMute);
+    }
+
+    [Fact]
+    public void ASeqGapIsAppliedButRequestsAResync()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+
+        Assert.Equal(ApplyResult.ResyncRequired, store.Apply(new VoiceSettingsEvent(9, new VoiceSettingsDto(true, false))));
+        Assert.True(store.GetState().SelfMute);
+    }
+
+    [Fact]
+    public void SpeakingUpdatesOnlyThatParticipant()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+
+        store.Apply(new SpeakingEvent(6, Friend.Id, true));
+
+        var participants = store.GetState().Call!.Participants;
+        Assert.True(participants.Single(p => p.User.Id == Friend.Id).IsSpeaking);
+        Assert.False(participants.Single(p => p.User.Id == Self.Id).IsSpeaking);
+    }
+
+    [Fact]
+    public void AnEndedRingClearsOnlyTheMatchingChannel()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState() with { Call = null }));
+        store.Apply(new IncomingCallEvent(6, new IncomingCallDto("200", Friend, DateTimeOffset.UnixEpoch)));
+
+        store.Apply(new IncomingCallEndedEvent(7, "999", "timeout"));
+        Assert.NotNull(store.GetState().IncomingCall);
+
+        store.Apply(new IncomingCallEndedEvent(8, "200", "callerLeft"));
+        Assert.Null(store.GetState().IncomingCall);
+    }
+
+    [Fact]
+    public void ALostLinkKeepsTheLastStateButMarksItStaleAndDropsWhatCannotBeTrusted()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState() with
+        {
+            IncomingCall = new IncomingCallDto("300", Friend, DateTimeOffset.UnixEpoch)
+        }));
+        store.Apply(new SpeakingEvent(6, Friend.Id, true));
+
+        store.SetLink(DiscordAgentLinkState.Lost);
+
+        var state = store.GetState();
+        Assert.True(state.IsStale);
+        Assert.Equal(DiscordAgentLinkState.Lost, state.Agent.Link);
+        Assert.Equal(DiscordClientState.Unknown, state.Agent.Discord);
+        Assert.Null(state.IncomingCall);
+        Assert.All(state.Call!.Participants, p => Assert.False(p.IsSpeaking));
+        Assert.False(state.SelfMute);
+    }
+
+    [Fact]
+    public void AReconnectedLinkIsStaleUntilItsSnapshot()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+        store.SetLink(DiscordAgentLinkState.Lost);
+
+        store.SetLink(DiscordAgentLinkState.Connected);
+        Assert.True(store.GetState().IsStale);
+
+        store.Apply(new SnapshotMessage(Instance, 6, ReadyState()));
+        Assert.False(store.GetState().IsStale);
+    }
+
+    [Fact]
+    public void ADisabledStoreSaysSo()
+    {
+        var store = new DiscordStateStore(Options.Create(new DiscordAgentOptions { Enabled = false }));
+
+        Assert.Equal(DiscordAgentLinkState.Disabled, store.GetState().Agent.Link);
+    }
+
+    [Fact]
+    public async Task SubscribersGetTheCurrentStateAtOnceAndOnlyTheLatestAfterward()
+    {
+        var store = CreateConnectedStore();
+        using var subscription = store.Subscribe();
+        Assert.True((await subscription.Updates.ReadAsync()).IsStale);
+
+        store.Apply(new SnapshotMessage(Instance, 1, ReadyState()));
+        store.Apply(new VoiceSettingsEvent(2, new VoiceSettingsDto(true, false)));
+        store.Apply(new VoiceSettingsEvent(3, new VoiceSettingsDto(true, true)));
+
+        var latest = await subscription.Updates.ReadAsync();
+        Assert.True(latest.SelfDeaf);
+        Assert.False(subscription.Updates.TryRead(out _));
+    }
+
+    [Theory]
+    [InlineData("VOICE_CONNECTED", DiscordConnectionState.VoiceConnected)]
+    [InlineData("AWAITING_ENDPOINT", DiscordConnectionState.AwaitingEndpoint)]
+    [InlineData("DISCONNECTED", DiscordConnectionState.Disconnected)]
+    [InlineData("SOMETHING_NEW", DiscordConnectionState.Unknown)]
+    [InlineData(null, DiscordConnectionState.Unknown)]
+    public void ParsesDiscordConnectionStates(string? raw, DiscordConnectionState expected)
+    {
+        Assert.Equal(expected, DiscordStateStore.ParseConnectionState(raw));
+    }
+}

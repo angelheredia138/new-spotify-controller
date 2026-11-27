@@ -1,0 +1,535 @@
+# Discord Voice Call Control from the Pi Appliance — Feasibility Research
+
+**Date:** 2026-09-06 (research) · 2026-11-27 (backend implemented; see [§14](#14-implementation-findings-2026-11-27))
+**Status:** Complete. All three Phase 0 questions answered empirically against a live Discord client and a real DM call. The backend half (`agent/` plus the Pi's `/api/discord/*`) is now built and verified live.
+**Scope:** Decision document. The research itself wrote no application code; the implementation that followed is described in §14 and [`agent/README.md`](../agent/README.md).
+
+---
+
+## 1. Verdict
+
+**This works. Every one of the six requirements was demonstrated live, including the one nobody had documented — answering a ringing DM call, which the prototype did automatically in 40 ms.** The single biggest risk is no longer technical but political: the app-owner exception that grants the restricted `rpc.voice.*` scopes is real and working, but it is *undocumented* — Discord's own docs say these scopes are "only available to approved partners," so the capability rests on behaviour Discord has never promised and could withdraw. The recommended path is a .NET 8 companion agent on the Windows PC, because the Pi provably cannot reach Discord at all.
+
+Headline results, all measured on this machine against a real group DM and a real one-to-one DM call:
+
+| Requirement | Result |
+| --- | --- |
+| 1. See an incoming call and answer it | **works** — detected via `NOTIFICATION_CREATE`, answered in **40 ms** |
+| 2. Leave / hang up | **works** — 162 ms |
+| 3. Mute / unmute own mic | **works** — 28 / 25 ms |
+| 4. Deafen / undeafen | **works** — 54 / 47 ms |
+| 5. Per-user volume | **works** — full 0–200 range, ~5 ms |
+| 6. See who is in the call and who is speaking | **works** — full participant list + live speaking events |
+
+---
+
+## 0.1 What was tested, and how
+
+Everything below marked **works** was executed against `Discord.exe` 1.0.9256 on Windows 11 over the named pipe `\\?\pipe\discord-ipc-0`, with responses captured verbatim. A convenient accident made this possible: **this repository lives on the same Windows PC that runs Discord.**
+
+Testing conditions were genuinely representative — the tests ran against a **live group DM call with two other real participants**, and against a **real incoming one-to-one DM call** placed by a friend during the session. Not a synthetic guild channel standing in for the real thing.
+
+**Still untested, and honestly marked as such throughout:** guild voice channels (never needed — the DM path worked), incoming *group* DM rings (only the 1:1 ring was captured), and long-run token refresh across the 7-day expiry.
+
+---
+
+## 2. Q1 — Can this application legitimately obtain Discord RPC voice scopes?
+
+### **CONFIRMED WORKING.**
+
+A brand-new, unapproved Discord application, authorized by its owner, was granted **all four restricted scopes** — including the umbrella `rpc` scope that community documentation claims is the most restricted of the set.
+
+The literal `AUTHORIZE` response:
+
+```json
+{ "cmd": "AUTHORIZE", "data": { "code": "HbNrGpFZ1fGe6Fazg514WsfzGBopnT" }, "evt": null }
+```
+
+The token exchange:
+
+```json
+{
+  "status": 200,
+  "scopesGranted": "rpc.voice.read rpc.notifications.read rpc.voice.write rpc",
+  "tokenType": "Bearer",
+  "expiresIn": 604800,
+  "hasRefreshToken": true
+}
+```
+
+`AUTHENTICATE` then succeeded, returning the application (`pi-controller-probe`, `is_verified: false`, `flags: 0` — i.e. wholly unapproved) and the authorizing user, with:
+
+```json
+"expires": "2026-09-14T03:51:03.503000+00:00",
+"scopes": ["rpc.voice.read", "rpc", "rpc.notifications.read", "rpc.voice.write"]
+```
+
+### This directly contradicts Discord's official documentation
+
+Discord's OAuth2 docs describe every one of these scopes identically — verbatim:
+
+> **`rpc`**: "for local rpc server access, this allows you to control a user's local Discord client — only available to approved partners"
+> **`rpc.voice.write`**: "…allows you to update a user's voice settings — only available to approved partners"
+
+The application used here is not a partner and has no approval of any kind. The reverse-engineered community documentation is the accurate source:
+
+> "Unless the application is approved for general RPC access, the `rpc` scope is allowed for the application owner and whitelisted users only" — *Discord Userdoccers*
+
+**The owner exception is real and currently working.** Corroborating prior art: the [Touch Portal Discord Plugin](https://github.com/spdermn02/TouchPortal_Discord_Plugin) instructs every user to create their own application and authorize it, and has operated this way for years.
+
+**But note precisely what this is:** an undocumented allowance that contradicts the vendor's written policy. It is not a contract. See risk #1 in [§9](#9-risks-and-unknowns).
+
+### Practical notes
+
+- No `rpc_token` was needed. The plain `AUTHORIZE` succeeded on the first attempt; the prototype's fallback path never fired.
+- Token lifetime is **7 days** (`604800 s`) with a refresh token issued — comfortably survivable for an appliance with a refresh loop.
+- `RELATIONSHIP_UPDATE` was rejected with `ERROR 4006: Not authenticated or invalid scope`, confirming that scope enforcement *is* active and the granted set is genuinely bounded — this was not a blanket "everything allowed" grant.
+
+---
+
+## 3. Q2 — Can the Pi reach the PC's Discord at all?
+
+### **CONFIRMED — No. A companion agent on the Windows PC is mandatory.**
+
+```text
+> Get-NetTCPConnection -State Listen | Where LocalPort -in 6463..6472
+LocalAddress LocalPort OwningProcess
+127.0.0.1         6463         18180        <- Discord.exe
+```
+
+Direct TCP connection attempts, run **from the PC itself** to eliminate any firewall or routing explanation:
+
+```json
+{"label":"loopback (control)",   "host":"127.0.0.1","port":6463,"result":"CONNECTED"}
+{"label":"this PC's own LAN IP", "host":"10.0.0.8", "port":6463,"result":"REFUSED/ERROR ECONNREFUSED"}
+```
+
+The machine cannot reach its own RPC port via its own LAN address. There is **no supported configuration** exposing this off-box.
+
+### `Origin` is not enforced — the official docs are wrong
+
+Documentation claims: *"we verify the Origin header on connection… You will be instantly disconnected if the Origin does not match."* Measured, decoding actual WebSocket frames after upgrade:
+
+| `Origin` sent | HTTP | First WS frame |
+| --- | --- | --- |
+| *(omitted entirely)* | `101 upgraded` | `CLOSE 4000 "Invalid Client ID"` |
+| `https://streamkit.discord.com` | `101 upgraded` | — |
+| `http://evil.example.com` | `101 upgraded` | — |
+| `http://192.168.1.50:5000` | `101 upgraded` | `CLOSE 4000 "Invalid Client ID"` |
+
+Every origin upgraded; the only rejection was the deliberately invalid client ID. A non-browser client need not spoof an `Origin`. Moot for the design regardless — **the WebSocket transport is now marked deprecated in Discord's own docs**, so the agent should use the named pipe, which is what all the successful testing used.
+
+---
+
+## 4. Q3 — Can an incoming DM call be detected and answered?
+
+### **CONFIRMED WORKING — both halves, end to end, automatically.**
+
+This was the highest-risk requirement and the one with no documented mechanism. It works.
+
+### 4.1 Detection — `NOTIFICATION_CREATE` fires for calls
+
+Despite the documented payload being message-shaped, an incoming DM call **does** raise `NOTIFICATION_CREATE`. Captured verbatim:
+
+```json
+{
+  "channel_id": "669304081109745703",
+  "message": {
+    "id": "1546368968531509268",
+    "content": "",
+    "type": 3,
+    "author": { "id": "668907344385540096", "username": "ooeygooeyeuey", … }
+  },
+  "icon_url": "https://cdn.discordapp.com/avatars/668907344385540096/….webp?size=128",
+  "title": "ooeygooeyeuey",
+  "body": "ooeygooeyeuey started a call."
+}
+```
+
+Three things make this immediately usable:
+
+1. **`message.type === 3` is Discord's `CALL` message type** — a machine-readable discriminator. Ordinary chat messages captured in the same session arrived as `type: 0`, so filtering is reliable and requires no string-matching on `body`.
+2. **`channel_id` is the channel to answer on.** No lookup needed.
+3. **`author` and `icon_url` give you the caller's name and avatar** — everything the Pi's incoming-call UI needs to render, delivered in the same event.
+
+This **completely removes** the concern that DM channel IDs would have to be hand-registered in advance. The notification supplies the ID. Any caller works, not just pre-registered ones.
+
+### 4.2 Answering — `SELECT_VOICE_CHANNEL` on the ringing channel
+
+The prototype subscribed to `NOTIFICATION_CREATE`, waited while idle, and on receiving a `type: 3` notification immediately issued `SELECT_VOICE_CHANNEL` with the notification's `channel_id`:
+
+```text
+[04:02:00] VOICE_CONNECTION_STATUS: DISCONNECTED        <- idle, not in any call
+[04:02:02] NOTIFICATION_CREATE type=3 isCall=true from=ooeygooeyeuey
+>>> INCOMING CALL detected on 669304081109745703 — answering NOW <<<
+[04:02:02] VOICE_CONNECTION_STATUS: CONNECTING
+[04:02:03] VOICE_CONNECTION_STATUS: AUTHENTICATING
+[04:02:03] VOICE_CONNECTION_STATUS: VOICE_CONNECTING
+[04:02:03] VOICE_CONNECTION_STATUS: VOICE_CONNECTED
+>>> SELECT_VOICE_CHANNEL -> ok in 40ms
+>>> Now in: 669304081109745703 (type=1, guild_id=null) MATCH
+>>> Participants: [
+  { "id": "668907344385540096", "username": "ooeygooeyeuey", "volume": 100,   "mute": false },
+  { "id": "282328198606487552", "username": "grompus_",      "volume": 199.5, "mute": false }
+]
+```
+
+**The caller was already present in `voice_states` on join.** That is what distinguishes *answering a live ring* from *starting a new call* — the other party was there waiting, and we joined them. Detection-to-connected was under two seconds, with the RPC command itself taking 40 ms.
+
+`type: 1` confirms this was a one-to-one DM, and `guild_id: null` is how the agent distinguishes DM/group-DM calls from guild channels.
+
+### 4.3 The connection state machine
+
+Every join produces a consistent, subscribable sequence — exactly what should drive the Pi's status indicator rather than a spinner:
+
+```text
+VOICE_CHANNEL_SELECT {channel_id: null}                    → DISCONNECTED
+VOICE_CHANNEL_SELECT {channel_id: "669…", guild_id: null}  → AWAITING_ENDPOINT
+   → CONNECTING → AUTHENTICATING → VOICE_CONNECTING → VOICE_CONNECTED
+```
+
+`VOICE_CONNECTION_STATUS` also repeats roughly every 5 s while connected, carrying a 20-entry ping history. **The agent should filter this aggressively** — forwarding every one of these to the Pi would be a needless firehose. Send `state` transitions only, plus perhaps `average_ping`.
+
+---
+
+## 5. Capability matrix
+
+Measured, not inferred. `untested` means exactly that — no capability listed here failed.
+
+| Requirement | DM call | Group DM | Guild VC | Notes |
+| --- | --- | --- | --- | --- |
+| Detect incoming call | **works** | untested | n/a | `NOTIFICATION_CREATE`, `message.type === 3`. Guild VCs never ring. Group DM ring not captured, but the mechanism is channel-type agnostic |
+| Answer call | **works** | untested | n/a | 40 ms. Caller present in `voice_states` on join, proving a live ring was joined |
+| Join channel by ID | **works** | **works** | untested | `SELECT_VOICE_CHANNEL`. 57 ms rejoining a group DM |
+| Leave call | **works** | **works** | untested | `channel_id: null`. 162 ms; `GET_SELECTED_VOICE_CHANNEL` → `null` |
+| Self mute / unmute | **works** | **works** | untested | 28 / 25 ms, readback verified. Client-global, so channel type is irrelevant |
+| Self deafen / undeafen | **works** | **works** | untested | 54 / 47 ms, readback verified |
+| Per-user volume | untested | **works** | untested | 150/200/50/0 all applied exactly. ~5 ms |
+| Per-user **local** mute | untested | **works** | untested | Local only — you stop hearing them; they are unaffected |
+| List participants | **works** | **works** | untested | `GET_SELECTED_VOICE_CHANNEL` → `voice_states[]` with username, volume, mute, pan, self_mute, self_deaf |
+| Speaking indicator | untested | **works** | untested | 100 `SPEAKING_START`/`STOP` events across all 3 participants in 75 s |
+
+Guild VC is untested throughout because **it was never needed** — every requirement was satisfied in DMs. The guild fallback is moot.
+
+### Measured constraints
+
+**1. Volume range is exactly 0–200, enforced server-side.**
+
+```text
+volume=150 -> ok, readback=150 MATCH
+volume=200 -> ok, readback=200 MATCH
+volume=0   -> ok, readback=0   MATCH
+volume=250 -> ERROR 4000: child "volume" fails because ["volume" must be less than or equal to 200]
+```
+
+Values above 100 are genuinely accepted — the account under test was already sitting at `199.52`.
+
+**2. `SET_USER_VOICE_SETTINGS` only works for users in your current call.**
+
+```text
+SET_USER_VOICE_SETTINGS(user not in call) -> ERROR 4010: Invalid user id
+```
+
+Per-user volumes cannot be pre-staged before someone joins. The UI must build its participant list from `voice_states` and apply settings reactively, not from a stored roster.
+
+**3. `SET_VOICE_SETTINGS` is *not* aggressively rate limited — this overturns the brief's assumption.**
+
+```text
+10 back-to-back calls, no delay: 21 ms total, avg 2 ms per call, 0 errors
+```
+
+The hypothesis that a volume slider would need heavy debouncing to survive is **wrong**. Debounce for UI smoothness and to avoid pointless traffic, not to avoid rate limits. The existing 300 ms Spotify volume debounce is more than sufficient; a lighter one would work.
+
+**4. Connection rate limit: 2 per minute** (community-documented; not stress-tested here, but respected throughout testing). This constrains *reconnect* logic — a naive retry loop will lock itself out. Exponential backoff with a floor of ~30 s.
+
+**5. Voice settings are exclusively locked to one app.** Official, verbatim:
+
+> "In the current release, we only support a single modifier of voice settings at a time over RPC. If an app changes voice settings, it will lock voice settings so that other apps connected simultaneously lose the ability to change voice settings."
+
+Not encountered in testing, but if you also run a Stream Deck plugin, Touch Portal, or a soundboard that writes voice settings, they will conflict.
+
+---
+
+## 6. DM vs guild
+
+**Direct answer to "do I have to be in a server?": No. Everything works in DMs and group DMs, including the parts that only exist there.**
+
+The guild fallback was contemplated because DM support was expected to be the weak point. It wasn't. Recorded for completeness:
+
+| | DM / group DM | Guild voice channel |
+| --- | --- | --- |
+| Ringing / incoming call | **Works** — detected and answered | **Does not exist.** Guild VCs never ring |
+| Joining by channel ID | **Confirmed working** | Untested (documented, and Touch Portal's main path) |
+| Channel discovery | Not needed — `NOTIFICATION_CREATE` supplies `channel_id` | `GET_GUILDS` → `GET_CHANNELS(guild_id)` |
+| Participants / speaking / volume / mute | **All confirmed working** | Expected identical; untested |
+
+**What a guild would gain you:** programmatic channel enumeration (`GET_GUILDS` returned all 14 guilds cleanly). Irrelevant, since DM channel IDs arrive in the notification.
+
+**What it would cost:** the ring. Nobody can *call* you into a guild VC — friends would have to know to join a specific channel, and "incoming call" degrades to "someone is waiting." That is a downgrade of the actual feature.
+
+**Recommendation: build on DMs. Do not use a personal server.**
+
+---
+
+## 7. The rest of the API surface
+
+### 7.1 Discord Bot API — unsuitable, and precisely why
+
+- **Bots cannot join DM or group-DM voice.** Bot voice is guild-only; there is a long-standing [unactioned feature request](https://support.discord.com/hc/en-us/community/posts/360050233291-Allow-bots-to-join-and-start-group-non-group-DM-calls) for exactly this.
+- **`PATCH /guilds/{guild.id}/members/{user.id}` with `mute`/`deaf` is a moderation action.** Verbatim: `mute` is "whether the user is muted in voice channels. Will throw a 400 error if the user is not in a voice channel", requiring **`MUTE_MEMBERS`**; `deaf` requires **`DEAFEN_MEMBERS`**. These are moderator permissions and the effect is a **server mute** — the member is silenced *for everyone in the channel*. That is the opposite of requirement 5.
+- **Bots cannot control the local client's own mic, deafen state, or per-user output volume.** Client-side audio concepts with no server representation.
+- **No bot-accessible notion of answering a call.**
+
+**Conclusion:** the Bot API can observe guild voice state and perform server-side moderation. It cannot deliver requirements 1, 3, 4, or 5.
+
+### 7.2 Local mute vs server mute
+
+| | `SET_USER_VOICE_SETTINGS { mute }` (RPC) | `PATCH /guilds/…/members/… { mute }` (Bot) |
+| --- | --- | --- |
+| Who stops hearing them | **Only you** | **Everyone in the channel** |
+| Visible to that person | No | Yes — they see themselves server-muted |
+| Permissions needed | None | `MUTE_MEMBERS` |
+| Works in a DM call | **Yes — confirmed** | No — guild only |
+
+Requirement 5 maps to RPC `SET_USER_VOICE_SETTINGS`, confirmed working.
+
+### 7.3 Newer and alternative surfaces
+
+- **Discord Social SDK** — *not relevant.* Launched commercially in 2025 for **in-game** voice and messaging inside game lobbies, aimed at game developers embedding Discord's voice stack into their titles. It does not control the desktop client. Discord's own docs note Rich Presence still works "by directly communicating with a running Discord client through RPC" — complementary, not a replacement.
+- **Embedded App SDK / Activities** — *not relevant.* Iframed web apps running *inside* a voice channel, sandboxed; cannot control the host client. Dismissed.
+- **Any 2025–2026 surface superseding RPC** — none found. The WebSocket transport deprecation is a narrowing, not a replacement.
+
+### 7.4 Self-bots — prohibited
+
+You will meet this suggestion constantly while researching, because it is what most forum answers recommend. Libraries like `discord.py-self` and `discord.js-selfbot` automate a **user account** using its own token.
+
+**It violates Discord's Terms of Service and risks permanent account termination.** Discord's [official support article](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots) states that automating a normal user account outside the official OAuth2/bot API is forbidden and can result in account termination; cosmetic mitigations such as delays or token rotation do not make a prohibited use compliant.
+
+It is also now entirely unnecessary — **every requirement was achieved through the sanctioned RPC API.** No example code is included and it is not presented as an option.
+
+---
+
+## 8. Recommended architecture
+
+```text
+Raspberry Pi                                  Windows PC
+┌────────────────────────┐                    ┌──────────────────────────┐
+│ Chromium kiosk (React) │                    │  Discord desktop client  │
+│          ↕             │                    │          ↕ named pipe    │
+│ SpotifyController.Api  │ ←─── LAN WS ─────  │  DiscordAgent (.NET 8)   │
+└────────────────────────┘   agent dials out  └──────────────────────────┘
+                             bearer token
+```
+
+### 8.1 Agent language → **.NET 8**
+
+Node has more prior art, but that advantage is thin: the wire protocol is a 4-byte little-endian opcode, a 4-byte length, and a JSON body. The prototype implements the whole thing in ~120 lines with no dependencies. There is no library leverage to give up.
+
+.NET 8 wins on everything else: `NamedPipeClientStream` handles the pipe natively, it matches the existing backend so DTOs, `IOptions<T>`, `ILogger`, and error-handling idioms are shared, it publishes as a single self-contained executable, and it avoids putting a second toolchain on the PC.
+
+**Recommendation: .NET 8 Worker Service.**
+
+### 8.2 Agent lifecycle → **Scheduled Task at logon, as your user**
+
+The obvious answer is wrong. **Do not use a Windows Service.** Services run as `LocalSystem` in session 0; Discord's named pipe is created by Discord in *your* interactive session and ACL'd to your user. Discord is not running at all when you are logged out, so a service gains nothing and adds a class of "why can't it see the pipe" failures.
+
+| Option | Verdict |
+| --- | --- |
+| **Scheduled Task, "At log on", restart on failure** | **Recommended.** Correct principal, auto-start, survives crashes, no window |
+| Tray app | Useful for a visible re-authorize button; UI work to maintain |
+| Startup folder shortcut | No restart-on-failure |
+
+Discord restarts are handled *inside* the agent: reconnect to the pipe with exponential backoff, floor ≥30 s for the 2-connections-per-minute limit.
+
+### 8.3 Pi ↔ agent protocol → **WebSocket, with the agent dialing out to the Pi**
+
+> **Superseded in part (2026-11-27):** this section originally had the agent listening and
+> the Pi connecting to it. The implementation reverses that: **the agent connects out to
+> the Pi** at `ws://<pi>:5000/api/discord/agent`. That way the PC exposes no listening
+> port and needs no firewall rule, which makes §8.4 points 2 and 3 moot. It also puts
+> every reconnect loop in the agent, next to its Discord reconnect logic, and an agent
+> on a PC waking from sleep simply reconnects. The Pi's existing Kestrel listener hosts
+> the endpoint. The case for WebSocket below is unchanged.
+
+Two requirements are inherently push: an incoming ring must arrive unprompted (measured end-to-end in ~2 s, which polling cannot match), and speaking indicators change several times per second — 100 events in 75 seconds in testing. Polling these repeats the mistake `docs/AUDIT.md` P1-5 documents, which cost ~1 request/second against Spotify and eventually a 429.
+
+WebSocket gives bidirectional command + push over one connection, and connection state doubles as agent-health state. SSE would need a second channel for commands; polling is rejected outright.
+
+Keep the existing Spotify polling exactly as it is.
+
+### 8.4 Security and threat model
+
+**State it plainly: this agent grants full control of your PC's Discord to anything that can reach it** — muting you, joining you into calls, and via participant and speaking events, revealing who you talk to and when. It is a microphone-adjacent capability on your main machine.
+
+1. **Shared secret.** High-entropy bearer token generated at install, required on the WebSocket upgrade, compared in constant time. Store via `IOptions<T>`, never in source.
+2. **Bind to the LAN interface only.** Never `0.0.0.0` without a firewall rule.
+3. **Windows Firewall rule scoped to the Pi's IP.** Highest-value control — reduces the surface from "the whole LAN" to one host.
+4. **Never expose to the internet.** No port forwarding, tunnel, or UPnP.
+5. **TLS with a self-signed cert pinned on the Pi.** Otherwise the token crosses the LAN in plaintext on every reconnect. Deferrable, but then treat the token as compromised-by-default on an untrusted network.
+
+Residual risk: anyone with the token, or code execution on the Pi, controls your Discord. Proportionate for a home LAN appliance — but it should be an accepted risk, not an unnoticed one.
+
+### 8.5 Failure modes
+
+`docs/AUDIT.md` P0-1 and P0-2 are the lesson: a transient failure must never wedge the UI or leave it silently stale. "Unknown" is acceptable to display; "confidently wrong" is not.
+
+| Failure | Detection | Pi UI must show |
+| --- | --- | --- |
+| Agent process down | WebSocket connect refused | "Discord agent offline" + retrying. Controls disabled, not hidden |
+| Discord client closed | Pipe connect fails; agent stays up and reports it | "Discord not running on the PC" — distinct, because the fix differs |
+| PC asleep / off | Connection times out | "PC unreachable" |
+| RPC token expired (7 days) | Refresh rejected | "Re-authorize on the PC" — the one state needing physical intervention |
+| LAN drop | Heartbeat missed | Reconnecting with backoff; **last known state greyed, never shown as live** |
+| Voice settings locked by another app | `SET_VOICE_SETTINGS` error | "Another app controls Discord audio" — otherwise it looks like a silent no-op |
+
+Carried from the audit: reconnection must be unconditional and never gated on believed state (P0-2); the heartbeat loop must never be torn down by a state transition (P0-1).
+
+### 8.6 Where the Discord logic lives
+
+- `SpotifyController.Core` — `IDiscordService`, DTOs (`DiscordCallState`, `DiscordParticipant`, `DiscordVoiceSettings`), `DiscordAgentOptions`, typed `DiscordAgentException`
+- `SpotifyController.Infrastructure` — `DiscordAgentClient` implementing `IDiscordService`, owning the WebSocket, reconnection, backoff
+- `SpotifyController.Api` — thin `DiscordController`, mirroring `SpotifyControllerBase.ExecuteAsync`'s validate → execute → map-failure shape
+
+**In this solution?** Yes for the Pi-side client — it shares session, configuration, logging, and error-mapping infrastructure. **No for the agent** — it targets a different OS, machine, and deployment lifecycle. It belongs in its own directory (`agent/`), sharing only a small DTO contract via copied record types rather than a shared package.
+
+---
+
+## 9. Risks and unknowns
+
+| # | Risk | Severity | Notes |
+| --- | --- | --- | --- |
+| 1 | **The app-owner scope exception is undocumented** | **High** | It works today — proven. But Discord's written policy says these scopes need partner approval, so this is behaviour they have never promised and could enforce against at any time, without notice. The appliance would break with `invalid_scope`. There is no contract and no deprecation guarantee. **This is now the top risk.** |
+| 2 | **Discord removes or changes RPC** | Medium | Long-lived and widely depended upon, but explicitly a game-integration API. The WebSocket transport was *just* deprecated, showing they do narrow it |
+| 3 | **`NOTIFICATION_CREATE` depends on notification settings** | Medium | The event mirrors Discord's desktop notifications. A muted DM, "Do Not Disturb", or suppressed notifications may suppress the event and silently break call detection. **Worth testing before relying on it**, and worth documenting for the user |
+| 4 | **Voice-settings exclusive lock** | Medium | Documented and certain; conflicts with any other RPC voice tool |
+| 5 | **Group DM rings uncaptured** | Low | Only the 1:1 ring was tested. The mechanism looks channel-type agnostic, but it is an assumption |
+| 6 | **Token refresh across 7 days unproven** | Low | Standard OAuth2 refresh; handle failure as a recoverable "re-authorize" state, not a crash loop |
+| 7 | **Agent is a LAN-exposed control surface** | Low, if controlled | Mitigated by [§8.4](#84-security-and-threat-model); unbounded if skipped |
+| 8 | **Guild path untested** | Negligible | Never needed |
+
+---
+
+## 10. Prototype code
+
+Throwaway, in the scratchpad, **not merged into `backend/` or `frontend/`**:
+
+```text
+<scratchpad>/discord-probe/
+  rpc.js                 Minimal Discord RPC client (named pipe, framing, subscribe)
+  probe-transport.js     Q2: pipe handshake + WebSocket Origin tests
+  probe-ws-frames.js     Q2: off-box reachability + decoded close frames
+  probe-auth.js          Q1: AUTHORIZE / token exchange / AUTHENTICATE
+  probe-voice.js         Capability probes (basic/selfmute/ratelimit/listen/join/leave/uservol)
+  probe-writes.js        All reversible write tests, guaranteed restore
+  probe-rejoin.js        Leave + rejoin
+  probe-autoanswer.js    End-to-end: detect ring -> auto-answer
+  results-*.json         Captured evidence for every run
+```
+
+⚠️ **`token.json` holds a live access token and the client secret.** Delete it, and reset the secret in the developer portal.
+
+---
+
+## 11. Effort estimate and phase breakdown
+
+Phase A (the spike) is **complete** — every gating question is answered.
+
+| Phase | Work | Estimate |
+| --- | --- | --- |
+| ~~A. Spike~~ | ~~Resolve Q1/Q2/Q3~~ | ✅ **Done** |
+| **B. Companion agent** | .NET 8 worker; pipe transport + framing; authorize/refresh/persist token; command surface; event subscriptions with `VOICE_CONNECTION_STATUS` filtering; reconnect with backoff; WebSocket server + bearer auth; scheduled-task installer | **3–4 days** |
+| **C. Pi backend integration** | `IDiscordService` + DTOs in Core; `DiscordAgentClient` in Infrastructure; `DiscordController`; WebSocket relay to browser; failure-state mapping | **2 days** |
+| **D. Frontend state + services** | `discordService`, `DiscordContext` with `useReducer`, `useDiscord` hook, WebSocket client with reconnect | **1.5 days** |
+| **E. UI components** | Incoming-call overlay, in-call sheet, per-user volume list, connection-state indicators | **2–3 days** |
+| **F. Hardening** | Every failure mode in [§8.5](#85-failure-modes) exercised deliberately; notification-settings edge case (risk #3); token-expiry path; reducer tests in the existing Vitest suite | **2 days** |
+| | **Total remaining** | **~10–13 days part-time** |
+
+---
+
+## 12. UI integration proposal
+
+**Not implemented — proposal only, for approval.**
+
+### 12.1 Incoming call → full-screen overlay
+
+An incoming call is modal and urgent — the one interaction that should interrupt. Threading a persistent call widget into the full-bleed playback design would damage it.
+
+Proposal: a **full-screen overlay** above `PlaybackPage`, reusing the `AnimatedBackground` blur treatment with the caller's avatar as its image source, so it reads as part of the same design language rather than a bolted-on dialog. The notification supplies `icon_url`, `title`, and the author object, so the caller's name and avatar are available the instant it fires — no follow-up fetch. Two large touch targets: **Answer** (`--color-spotify-green`) and **Decline**.
+
+Rejected: a slide-in panel (too easy to miss on a glanceable appliance) and a dedicated route (loses animated-background continuity).
+
+### 12.2 In-call → bottom sheet
+
+Once connected, urgency drops and playback matters again. A **dismissible bottom sheet** in the same visual family as `PlaylistSelector`, holding self-mute, self-deafen, leave, and the participant list. A slim persistent call-status bar remains when dismissed, driven by `VOICE_CONNECTION_STATUS`, so the call is never invisible.
+
+### 12.3 Per-user volume on a small touchscreen
+
+One **row per participant** — avatar, name, a speaking ring around the avatar driven by `SPEAKING_START`/`SPEAKING_STOP`, a local-mute toggle, and volume as a **large stepper with −/+ targets** plus a filled bar.
+
+Steppers beat sliders here: reliable with a fingertip, and they sidestep the drag-vs-server-state reconciliation problem `useVolumeControl` already had to solve (`docs/AUDIT.md` P1-9). Steps of 10 across the confirmed 0–200 range. Since rate limits proved to be a non-issue, a light ~150 ms debounce is ample.
+
+Build the list from `voice_states` reactively — per-user settings **cannot** be applied to someone not yet in the call (`ERROR 4010`).
+
+### 12.4 Conventions to reuse
+
+Tailwind with existing `--color-spotify-green` tokens; `lucide-react` icons (`Phone`, `PhoneOff`, `Mic`, `MicOff`, `Headphones`, `Volume2`); existing `ErrorMessage` and `LoadingSpinner` for agent-offline and connecting states; Context + `useReducer` in a new `DiscordContext` mirroring `PlaybackContext` so the reducer is unit-testable in the existing Vitest suite.
+
+### 12.5 Should Spotify duck or pause on answer?
+
+**Flagged as an option, not assumed.** Desirable — you probably don't want music at full volume during a call — but it changes a working feature, is not in the requirement list, and the right variant is taste: pause and resume, duck to ~20% and restore, or nothing. The wiring is nearly free since both services have volume control. Recommendation: build it behind a setting, default **off**, decide after living with it.
+
+---
+
+## 13. Sources
+
+**Official Discord documentation**
+
+- [RPC](https://docs.discord.com/developers/topics/rpc) — command/event lists, `SELECT_VOICE_CHANNEL` DM support, `SET_USER_VOICE_SETTINGS` 0–200, voice-settings lock, tester allowlist, `Origin` claim, WebSocket deprecation
+- [OAuth2](https://docs.discord.com/developers/topics/oauth2) — RPC scope descriptions ("only available to approved partners"), 7-day token lifetime, refresh grant
+- [Guild Resource — Modify Guild Member](https://docs.discord.com/developers/resources/guild) — `mute`/`deaf`, `MUTE_MEMBERS`/`DEAFEN_MEMBERS`
+- [Automated User Accounts (Self-Bots)](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots) — ToS prohibition
+- [Announcing Discord's Social SDK](https://discord.com/blog/announcing-discords-social-sdk-helping-power-your-games-social-experiences)
+
+**Community / reverse-engineered — not official**
+
+- [Userdoccers — OAuth2](https://docs.discord.food/topics/oauth2) — the app-owner exception, **empirically confirmed correct here** where the official docs are not
+- [Userdoccers — RPC](https://docs.discord.food/topics/rpc) — 2-connections-per-minute limit, RPC channel object
+- [Touch Portal Discord Plugin](https://github.com/spdermn02/TouchPortal_Discord_Plugin) — production prior art
+- [discord/discord-api-docs#5750](https://github.com/discord/discord-api-docs/issues/5750) — the `invalid_scope` error a Q1 failure would have produced
+- [Allow bots to join DM calls](https://support.discord.com/hc/en-us/community/posts/360050233291-Allow-bots-to-join-and-start-group-non-group-DM-calls) — bot DM-voice limitation
+
+**Measured on this machine, 2026-09-06** — Discord.exe 1.0.9256, Windows 11, against a live group DM and a real incoming DM call. Raw captures in `results-*.json`.
+
+---
+
+## 14. Implementation findings (2026-11-27)
+
+The backend half is built: `agent/` (a Windows worker; see [`agent/README.md`](../agent/README.md)) and the Pi's `DiscordController`, `DiscordAgentLink` and `DiscordStateStore`. It was tested end to end on the PC, with the backend running locally and the agent dialing into it, against a real Discord client and a second real account placing real DM calls. Discord.exe was 1.0.9270.
+
+### 14.1 Measured
+
+| Check | Result |
+| --- | --- |
+| Authorize (new client secret), store the grant, restart already authorized | **works**. All four scopes granted again under the owner exemption |
+| Forced token refresh against Discord's token endpoint | **works**. New grant stored, `AUTHENTICATE` succeeds with it (retires risk 6) |
+| Incoming 1:1 ring → Pi state | **works**. About 250 ms from Discord's notification to the Pi's state, which arrives on the browser stream in the same push |
+| `POST /api/discord/answer` | **works**. 418 ms round trip; the caller is in `participants` immediately; `VOICE_CONNECTED` follows in about 6 s |
+| Caller hangs up while ringing | **detected.** Subscribing to `VOICE_STATE_*` on the *ringing* channel is accepted while idle, and `VOICE_STATE_DELETE` for the caller arrives the moment they hang up. The ring clears about 1 ms later |
+| Ring dismissed on the PC's own Discord | **no event.** The caller is still in the channel. The ring is cleared by the 60 s `IncomingCallTimeout` |
+| Per-user volume | **works**, about 5 ms per change. 150/200/50 exact; 250 → 200 and −5 → 0 by clamping |
+| Per-user local mute, self mute, self deafen | **works**, 16–33 ms per change, confirmed on the browser stream |
+| Speaking indicators | **works** for both participants: 8 starts in 15 s from the caller |
+| Agent killed | Pi shows `link: lost`, `isStale: true`, keeps the last state greyed, commands get `503 DISCORD_AGENT_UNREACHABLE`. Re-links about 1 s after the agent restarts |
+| Backend restarted | The agent logs the drop once and re-dials; re-linked about 1 s after the backend was back |
+| Discord quit and reopened | `notRunning` at once; `connecting` once the pipe reappears (polled every 5 s); `ready` 0.4 s later |
+
+### 14.2 Changes to earlier conclusions
+
+- **Risk 3 is confirmed: Do Not Disturb hides incoming calls completely.** With the main account on Do Not Disturb, a ring raised no `NOTIFICATION_CREATE` at all, so the agent had nothing to report. This is now a documented setup requirement. Calls already in progress are unaffected.
+- **`SET_USER_VOICE_SETTINGS` for a user not in the call returned success**, not the `4010` measured in §5. The user was a known DM contact; the earlier test probably used an unrelated ID. The `4010 → 409 DISCORD_USER_NOT_IN_CALL` mapping stays for when Discord does refuse.
+- **There is no event when a ring stops**, other than the caller leaving (above). The 60 s timeout is the fallback.
+- Discord applies `SET_VOICE_SETTINGS { deaf: true }` without reporting `mute: true`, even though deafening implicitly mutes. The UI should treat deafened as muted.
+
+### 14.3 Still untested
+
+Group DM rings (risk 5; needs a third account), the voice-settings lock error's exact wording (risk 4; needs a competing RPC app; matched on "lock" until it is seen), and expiry of the grant over a real 7-day gap (the refresh path itself is proven).

@@ -142,6 +142,9 @@ Navigate to `http://127.0.0.1:5173` in your browser. Click **Login with Spotify*
 # Backend — session lifetime, refresh error handling, Spotify response parsing
 cd backend && dotnet test
 
+# Discord agent — IPC framing, call detection, state tracking, reconnect pacing
+cd agent && dotnet test
+
 # Frontend — playback reducer: track transitions, ads, command suppression, progress
 cd frontend && npm test
 ```
@@ -185,6 +188,27 @@ Connect device. Omitted, Spotify applies the command to whichever device is acti
 | ------ | --------------------------- | ---- | -------------------------- |
 | `GET`  | `/api/playlists`            | Yes  | Get user's playlists       |
 | `GET`  | `/api/playlists/{id}/image` | Yes  | Get playlist cover art URL |
+
+### Discord
+
+Call control for Discord DM and group-DM calls, carried out by the agent on the PC
+([`agent/README.md`](agent/README.md)). Off unless `DiscordAgent:Enabled` is set. Every
+failure has a stable `code`: `DISCORD_AGENT_OFFLINE`, `DISCORD_AGENT_UNREACHABLE`,
+`DISCORD_NOT_RUNNING`, `DISCORD_REAUTH_REQUIRED` (503), `DISCORD_USER_NOT_IN_CALL`,
+`DISCORD_VOICE_SETTINGS_LOCKED` (409) and so on.
+
+| Method | Route                                         | Auth   | Description                                                |
+| ------ | --------------------------------------------- | ------ | ---------------------------------------------------------- |
+| `GET`  | `/api/discord/state`                          | Yes    | Call, participants, ringing call, agent status, `isStale`  |
+| `POST` | `/api/discord/answer`                         | Yes    | Join a call (body: `{ channelId }`)                        |
+| `POST` | `/api/discord/leave`                          | Yes    | Hang up                                                    |
+| `POST` | `/api/discord/incoming/dismiss`               | Yes    | Stop showing a ring without joining                        |
+| `PUT`  | `/api/discord/self/mute`                      | Yes    | Self mute (`?value=true\|false`)                           |
+| `PUT`  | `/api/discord/self/deafen`                    | Yes    | Self deafen (`?value=`)                                    |
+| `PUT`  | `/api/discord/participants/{userId}/volume`   | Yes    | Per-person volume, 0–200, clamped (`?value=`)              |
+| `PUT`  | `/api/discord/participants/{userId}/mute`     | Yes    | Per-person **local** mute (`?value=`)                      |
+| `WS`   | `/api/discord/events`                         | Yes    | Pushes `{ type: "state", state }` on connect and on change |
+| `WS`   | `/api/discord/agent`                          | Bearer | The agent's inbound link                                   |
 
 ### Health
 

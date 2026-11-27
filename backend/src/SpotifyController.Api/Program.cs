@@ -33,6 +33,10 @@ if (app.Environment.IsDevelopment())
     app.UseCors("Frontend");
 }
 
+// Discord: the agent's inbound link and the browser event stream. The keep-alive keeps
+// idle connections from being reaped by anything in between.
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
+
 // Serve the built React frontend from wwwroot
 app.UseDefaultFiles();
 app.UseStaticFiles();

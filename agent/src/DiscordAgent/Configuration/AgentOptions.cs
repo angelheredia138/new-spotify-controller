@@ -1,0 +1,116 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace DiscordAgent.Configuration;
+
+/// <summary>
+/// The Discord application this agent authorizes as.
+/// </summary>
+public class DiscordAppOptions
+{
+    /// <summary>
+    /// The configuration section name.
+    /// </summary>
+    public const string SectionName = "Discord";
+
+    /// <summary>
+    /// The Discord application's client ID.
+    /// </summary>
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Discord:ClientId is required.")]
+    public string ClientId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The Discord application's client secret. Set it in appsettings.Local.json, never
+    /// in appsettings.json.
+    /// </summary>
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Discord:ClientSecret is required.")]
+    public string ClientSecret { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The redirect URI registered on the application. The RPC flow never actually
+    /// redirects, but the token exchange requires it to match.
+    /// </summary>
+    [Required(AllowEmptyStrings = false)]
+    public string RedirectUri { get; set; } = "http://127.0.0.1";
+
+    /// <summary>
+    /// Refresh the access token once it is this close to expiry. Tokens last 7 days.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:05:00", "7.00:00:00")]
+    public TimeSpan RefreshMargin { get; set; } = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// How long a ringing call stays "incoming" if Discord never reports the caller
+    /// leaving. Discord sends no event when a ring stops, so something must expire it.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:10", "00:10:00")]
+    public TimeSpan IncomingCallTimeout { get; set; } = TimeSpan.FromSeconds(60);
+}
+
+/// <summary>
+/// The link from this agent to the Pi.
+/// </summary>
+public class PiLinkOptions
+{
+    /// <summary>
+    /// The configuration section name.
+    /// </summary>
+    public const string SectionName = "Pi";
+
+    /// <summary>
+    /// The Pi's agent endpoint, for example <c>ws://10.0.0.20:5000/api/discord/agent</c>.
+    /// </summary>
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Pi:Url is required.")]
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The shared bearer token. Must match <c>DiscordAgent:AgentToken</c> on the Pi.
+    /// </summary>
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Pi:AgentToken is required.")]
+    [MinLength(32, ErrorMessage = "Pi:AgentToken must be at least 32 characters.")]
+    public string AgentToken { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Reconnect if nothing arrives from the Pi for this long. The Pi pings every 15 s.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:10", "00:10:00")]
+    public TimeSpan ReceiveTimeout { get; set; } = TimeSpan.FromSeconds(45);
+
+    /// <summary>
+    /// The first reconnect delay after the link drops.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:00.100", "00:01:00")]
+    public TimeSpan ReconnectInitialDelay { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The longest reconnect delay.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:01", "00:10:00")]
+    public TimeSpan ReconnectMaxDelay { get; set; } = TimeSpan.FromSeconds(30);
+}
+
+/// <summary>
+/// Where the agent keeps its token store, key ring and logs.
+/// </summary>
+public class AgentStorageOptions
+{
+    /// <summary>
+    /// The configuration section name.
+    /// </summary>
+    public const string SectionName = "Storage";
+
+    /// <summary>
+    /// The data directory. Empty means <c>%LOCALAPPDATA%\DiscordAgent</c>.
+    /// </summary>
+    public string DataDirectory { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Resolves the data directory.
+    /// </summary>
+    /// <returns>An absolute path.</returns>
+    public string ResolveDataDirectory()
+    {
+        return string.IsNullOrWhiteSpace(DataDirectory)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiscordAgent")
+            : Path.GetFullPath(Environment.ExpandEnvironmentVariables(DataDirectory));
+    }
+}

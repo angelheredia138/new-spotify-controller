@@ -1,0 +1,334 @@
+using System.Text.Json;
+
+namespace DiscordAgent.Models;
+
+// The wire contract between this agent and the Pi.
+//
+// These records are deliberately duplicated in the Pi's
+// SpotifyController.Infrastructure/Discord/AgentProtocol.cs rather than shared through a
+// package: the two run on different machines with different deploy cycles, and the
+// contract is small. Change both together.
+//
+// Every agent → Pi message carries a "type". Every state event carries "seq", which
+// increases monotonically per agent instance; the Pi ignores any event at or below the
+// last seq it applied, so a late frame can never overwrite fresher state (audit P1-8).
+
+/// <summary>
+/// The JSON options used on the agent ⇄ Pi link.
+/// </summary>
+public static class AgentProtocol
+{
+    /// <summary>
+    /// camelCase JSON, matching the Pi's ASP.NET Core defaults.
+    /// </summary>
+    public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Message type for <see cref="SnapshotMessage"/>.</summary>
+    public const string SnapshotType = "snapshot";
+
+    /// <summary>Message type for <see cref="ResponseMessage"/>.</summary>
+    public const string ResponseType = "response";
+
+    /// <summary>Message type for <see cref="AgentStatusEvent"/>.</summary>
+    public const string AgentStatusType = "agentStatus";
+
+    /// <summary>Message type for <see cref="VoiceSettingsEvent"/>.</summary>
+    public const string VoiceSettingsType = "voiceSettings";
+
+    /// <summary>Message type for <see cref="ConnectionStateEvent"/>.</summary>
+    public const string ConnectionStateType = "connectionState";
+
+    /// <summary>Message type for <see cref="CallStateEvent"/>.</summary>
+    public const string CallStateType = "callState";
+
+    /// <summary>Message type for <see cref="SpeakingEvent"/>.</summary>
+    public const string SpeakingType = "speaking";
+
+    /// <summary>Message type for <see cref="IncomingCallEvent"/>.</summary>
+    public const string IncomingCallType = "incomingCall";
+
+    /// <summary>Message type for <see cref="IncomingCallEndedEvent"/>.</summary>
+    public const string IncomingCallEndedType = "incomingCallEnded";
+}
+
+/// <summary>
+/// The agent's view of the Discord client.
+/// </summary>
+public static class DiscordClientStates
+{
+    /// <summary>The agent has not yet determined Discord's state.</summary>
+    public const string Unknown = "unknown";
+
+    /// <summary>No Discord pipe exists — Discord is closed.</summary>
+    public const string NotRunning = "notRunning";
+
+    /// <summary>Connecting or authenticating.</summary>
+    public const string Connecting = "connecting";
+
+    /// <summary>No usable grant; run <c>--authorize</c> on the PC.</summary>
+    public const string NeedsAuthorization = "needsAuthorization";
+
+    /// <summary>Discord refused the RPC scopes.</summary>
+    public const string ScopeRevoked = "scopeRevoked";
+
+    /// <summary>Connected, authenticated and subscribed.</summary>
+    public const string Ready = "ready";
+}
+
+/// <summary>
+/// Why an incoming call stopped being incoming.
+/// </summary>
+public static class IncomingCallEndReasons
+{
+    /// <summary>The call was joined.</summary>
+    public const string Answered = "answered";
+
+    /// <summary>The caller left before it was answered.</summary>
+    public const string CallerLeft = "callerLeft";
+
+    /// <summary>No resolution arrived before the timeout.</summary>
+    public const string Timeout = "timeout";
+
+    /// <summary>Dismissed from the Pi ("Decline").</summary>
+    public const string Dismissed = "dismissed";
+
+    /// <summary>The connection to Discord was lost.</summary>
+    public const string Lost = "lost";
+}
+
+/// <summary>
+/// Stable error codes on <see cref="AgentError"/>.
+/// </summary>
+public static class AgentErrorCodes
+{
+    /// <summary>Discord is not connected and ready. <see cref="AgentError.DiscordState"/> says why.</summary>
+    public const string DiscordUnavailable = "DISCORD_UNAVAILABLE";
+
+    /// <summary>Discord answered with an RPC error. <see cref="AgentError.RpcCode"/> has the code.</summary>
+    public const string RpcError = "RPC_ERROR";
+
+    /// <summary>The target user is not in the current call (RPC 4010).</summary>
+    public const string InvalidUser = "INVALID_USER";
+
+    /// <summary>Another RPC application holds the voice-settings lock.</summary>
+    public const string VoiceSettingsLocked = "VOICE_SETTINGS_LOCKED";
+
+    /// <summary>The command was malformed.</summary>
+    public const string BadRequest = "BAD_REQUEST";
+
+    /// <summary>Discord did not answer in time.</summary>
+    public const string Timeout = "TIMEOUT";
+
+    /// <summary>Anything else.</summary>
+    public const string Internal = "INTERNAL";
+}
+
+/// <summary>
+/// A command from the Pi. Flat, so it deserializes without polymorphism; only the fields
+/// relevant to <see cref="Cmd"/> are set.
+/// </summary>
+/// <param name="Id">Correlation ID, echoed on the response.</param>
+/// <param name="Cmd">The command name.</param>
+/// <param name="ChannelId">For <c>answer</c> and <c>dismissIncoming</c>.</param>
+/// <param name="UserId">For <c>setUserVolume</c> and <c>setUserMute</c>.</param>
+/// <param name="Value">For the boolean setters.</param>
+/// <param name="Volume">For <c>setUserVolume</c>, 0–200.</param>
+public sealed record AgentCommand(
+    string Id,
+    string Cmd,
+    string? ChannelId = null,
+    string? UserId = null,
+    bool? Value = null,
+    int? Volume = null);
+
+/// <summary>
+/// The command names on <see cref="AgentCommand.Cmd"/>.
+/// </summary>
+public static class AgentCommandNames
+{
+    /// <summary>Liveness check, sent periodically by the Pi.</summary>
+    public const string Ping = "ping";
+
+    /// <summary>Returns a full snapshot.</summary>
+    public const string GetState = "getState";
+
+    /// <summary>Joins the call on <see cref="AgentCommand.ChannelId"/>.</summary>
+    public const string Answer = "answer";
+
+    /// <summary>Leaves the current call.</summary>
+    public const string Leave = "leave";
+
+    /// <summary>Clears the incoming-call state without joining.</summary>
+    public const string DismissIncoming = "dismissIncoming";
+
+    /// <summary>Self mute.</summary>
+    public const string SetSelfMute = "setSelfMute";
+
+    /// <summary>Self deafen.</summary>
+    public const string SetSelfDeaf = "setSelfDeaf";
+
+    /// <summary>Per-user local volume.</summary>
+    public const string SetUserVolume = "setUserVolume";
+
+    /// <summary>Per-user local mute.</summary>
+    public const string SetUserMute = "setUserMute";
+}
+
+/// <summary>
+/// Base of every agent → Pi message.
+/// </summary>
+/// <param name="Type">The message type.</param>
+public abstract record AgentMessage(string Type);
+
+/// <summary>
+/// A failed command's error.
+/// </summary>
+/// <param name="Code">One of <see cref="AgentErrorCodes"/>.</param>
+/// <param name="Message">A human-readable description.</param>
+/// <param name="RpcCode">Discord's numeric code, for RPC failures.</param>
+/// <param name="DiscordState">The Discord client state, for <see cref="AgentErrorCodes.DiscordUnavailable"/>.</param>
+public sealed record AgentError(string Code, string Message, int? RpcCode = null, string? DiscordState = null);
+
+/// <summary>
+/// The response to an <see cref="AgentCommand"/>.
+/// </summary>
+/// <param name="Id">The command's correlation ID.</param>
+/// <param name="Ok">Whether it succeeded.</param>
+/// <param name="Error">The failure, when <paramref name="Ok"/> is false.</param>
+/// <param name="Snapshot">For <c>getState</c>, the snapshot.</param>
+public sealed record ResponseMessage(string Id, bool Ok, AgentError? Error = null, SnapshotMessage? Snapshot = null)
+    : AgentMessage(AgentProtocol.ResponseType);
+
+/// <summary>
+/// The full state, sent first on every link connection and in answer to <c>getState</c>.
+/// </summary>
+/// <param name="InstanceId">Identifies this agent process; seq restarts when it changes.</param>
+/// <param name="Seq">The seq of the last event folded into this snapshot.</param>
+/// <param name="State">The state.</param>
+public sealed record SnapshotMessage(string InstanceId, long Seq, AgentStateDto State)
+    : AgentMessage(AgentProtocol.SnapshotType);
+
+/// <summary>
+/// Base of every incremental state event.
+/// </summary>
+/// <param name="Type">The message type.</param>
+/// <param name="Seq">This event's sequence number.</param>
+public abstract record AgentEvent(string Type, long Seq) : AgentMessage(Type);
+
+/// <summary>Discord client state changed.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Status">The new status.</param>
+public sealed record AgentStatusEvent(long Seq, AgentStatusDto Status) : AgentEvent(AgentProtocol.AgentStatusType, Seq);
+
+/// <summary>Self mute or deafen changed. Null settings mean unknown.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Settings">The new settings.</param>
+public sealed record VoiceSettingsEvent(long Seq, VoiceSettingsDto? Settings) : AgentEvent(AgentProtocol.VoiceSettingsType, Seq);
+
+/// <summary>Voice connection state transitioned. Repeats are never sent.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="State">Discord's state string, such as <c>VOICE_CONNECTED</c>; null if unknown.</param>
+public sealed record ConnectionStateEvent(long Seq, string? State) : AgentEvent(AgentProtocol.ConnectionStateType, Seq);
+
+/// <summary>The call or its participants changed. Null means not in a call.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Call">The full call state.</param>
+public sealed record CallStateEvent(long Seq, CallDto? Call) : AgentEvent(AgentProtocol.CallStateType, Seq);
+
+/// <summary>A participant started or stopped speaking.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="UserId">The participant.</param>
+/// <param name="Speaking">Whether they are speaking.</param>
+public sealed record SpeakingEvent(long Seq, string UserId, bool Speaking) : AgentEvent(AgentProtocol.SpeakingType, Seq);
+
+/// <summary>A call is ringing.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Call">The ringing call.</param>
+public sealed record IncomingCallEvent(long Seq, IncomingCallDto Call) : AgentEvent(AgentProtocol.IncomingCallType, Seq);
+
+/// <summary>A ringing call stopped ringing.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="ChannelId">The call's channel.</param>
+/// <param name="Reason">One of <see cref="IncomingCallEndReasons"/>.</param>
+public sealed record IncomingCallEndedEvent(long Seq, string ChannelId, string Reason)
+    : AgentEvent(AgentProtocol.IncomingCallEndedType, Seq);
+
+/// <summary>
+/// The whole state the agent tracks.
+/// </summary>
+/// <param name="Status">Discord client status.</param>
+/// <param name="VoiceSettings">Self mute and deafen; null if unknown.</param>
+/// <param name="ConnectionState">Voice connection state; null if unknown.</param>
+/// <param name="Call">The current call; null if not in one.</param>
+/// <param name="IncomingCall">The ringing call; null if none.</param>
+public sealed record AgentStateDto(
+    AgentStatusDto Status,
+    VoiceSettingsDto? VoiceSettings,
+    string? ConnectionState,
+    CallDto? Call,
+    IncomingCallDto? IncomingCall);
+
+/// <summary>
+/// Discord client status.
+/// </summary>
+/// <param name="Discord">One of <see cref="DiscordClientStates"/>.</param>
+/// <param name="User">The authenticated user, when ready.</param>
+public sealed record AgentStatusDto(string Discord, DiscordUserDto? User);
+
+/// <summary>
+/// Self voice settings.
+/// </summary>
+/// <param name="Mute">Self mute.</param>
+/// <param name="Deaf">Self deafen.</param>
+public sealed record VoiceSettingsDto(bool Mute, bool Deaf);
+
+/// <summary>
+/// A Discord user.
+/// </summary>
+/// <param name="Id">The user's snowflake ID.</param>
+/// <param name="Username">The unique username.</param>
+/// <param name="DisplayName">The name to show.</param>
+/// <param name="AvatarUrl">An avatar image URL.</param>
+public sealed record DiscordUserDto(string Id, string Username, string DisplayName, string? AvatarUrl);
+
+/// <summary>
+/// The current call.
+/// </summary>
+/// <param name="ChannelId">The channel's snowflake ID.</param>
+/// <param name="ChannelType">Discord channel type: 1 = DM, 3 = group DM, 2 = guild voice.</param>
+/// <param name="GuildId">The guild, or null for DMs.</param>
+/// <param name="Name">The channel name, if it has one.</param>
+/// <param name="Participants">Everyone in the call, including the user.</param>
+public sealed record CallDto(
+    string ChannelId,
+    int ChannelType,
+    string? GuildId,
+    string? Name,
+    IReadOnlyList<ParticipantDto> Participants);
+
+/// <summary>
+/// One person in the call.
+/// </summary>
+/// <param name="User">Who they are.</param>
+/// <param name="IsSelf">Whether this is the PC's own user.</param>
+/// <param name="Volume">Local output volume for them, 0–200.</param>
+/// <param name="Muted">Locally muted — only this user stops hearing them.</param>
+/// <param name="SelfMute">They have muted their own microphone.</param>
+/// <param name="SelfDeaf">They have deafened themselves.</param>
+/// <param name="Speaking">Whether they are speaking right now.</param>
+public sealed record ParticipantDto(
+    DiscordUserDto User,
+    bool IsSelf,
+    double Volume,
+    bool Muted,
+    bool SelfMute,
+    bool SelfDeaf,
+    bool Speaking);
+
+/// <summary>
+/// A ringing call.
+/// </summary>
+/// <param name="ChannelId">The channel to pass to <c>answer</c>.</param>
+/// <param name="From">The caller.</param>
+/// <param name="ReceivedAt">When the agent saw the ring.</param>
+public sealed record IncomingCallDto(string ChannelId, DiscordUserDto From, DateTimeOffset ReceivedAt);

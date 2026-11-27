@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SpotifyController.Core.Configuration;
 using SpotifyController.Core.Interfaces;
+using SpotifyController.Infrastructure.Discord;
 using SpotifyController.Infrastructure.Services;
 using SpotifyController.Infrastructure.Session;
 
@@ -66,6 +67,21 @@ public static class DependencyInjection
 
         services.AddHttpClient<ISpotifyPlaylistService, SpotifyPlaylistService>()
             .AddStandardResilienceHandler();
+
+        // Discord call control. Always registered, so the endpoints can answer honestly
+        // ("disabled") instead of 404; the options are only validated when enabled.
+        services.AddOptions<DiscordAgentOptions>()
+            .Bind(configuration.GetSection(DiscordAgentOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        // One store and one link: the agent connection is a single shared resource.
+        services.AddSingleton<DiscordStateStore>();
+        services.AddSingleton<IDiscordStateStream>(provider => provider.GetRequiredService<DiscordStateStore>());
+        services.AddSingleton<DiscordAgentLink>();
+        services.AddSingleton<IDiscordAgentLink>(provider => provider.GetRequiredService<DiscordAgentLink>());
+        services.AddSingleton<IAgentCommandSender>(provider => provider.GetRequiredService<DiscordAgentLink>());
+        services.AddSingleton<IDiscordService, DiscordService>();
 
         return services;
     }
