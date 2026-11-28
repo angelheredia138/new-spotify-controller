@@ -35,11 +35,15 @@ public class DiscordSessionService : BackgroundService
     /// <summary>How often to check whether a ring has timed out.</summary>
     private static readonly TimeSpan RingCheckInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>What a known DM or group channel with no call is watched for.</summary>
+    private static readonly IReadOnlyList<string> IdleChannelEvents = new[] { RpcEvents.VoiceStateCreate };
+
     private readonly DiscordPipeLocator PipeLocator;
     private readonly DiscordConnector Connector;
     private readonly DiscordAuthenticator Authenticator;
     private readonly TokenStore Store;
     private readonly CallStateTracker Tracker;
+    private readonly KnownCallChannels KnownChannels;
     private readonly RingSilencer Silencer;
     private readonly DiscordAppOptions Options;
     private readonly TimeProvider Clock;
@@ -59,6 +63,7 @@ public class DiscordSessionService : BackgroundService
     /// <param name="authenticator">The authenticator.</param>
     /// <param name="store">The token store.</param>
     /// <param name="tracker">The state tracker.</param>
+    /// <param name="knownChannels">The DM and group channels watched for calls starting.</param>
     /// <param name="silencer">Silences Discord for an ignored ring.</param>
     /// <param name="options">The Discord application options.</param>
     /// <param name="clock">The time provider.</param>
@@ -69,6 +74,7 @@ public class DiscordSessionService : BackgroundService
         DiscordAuthenticator authenticator,
         TokenStore store,
         CallStateTracker tracker,
+        KnownCallChannels knownChannels,
         RingSilencer silencer,
         IOptions<DiscordAppOptions> options,
         TimeProvider clock,
@@ -79,6 +85,7 @@ public class DiscordSessionService : BackgroundService
         Authenticator = authenticator;
         Store = store;
         Tracker = tracker;
+        KnownChannels = knownChannels;
         Silencer = silencer;
         Options = options.Value;
         Clock = clock;
@@ -255,12 +262,13 @@ public class DiscordSessionService : BackgroundService
             await client.SendCommandAsync(RpcCommands.GetVoiceSettings, null, cancellationToken)));
 
         // Subscribe to the call before reading its participants, so nobody joining in
-        // between is missed.
+        // between is missed. This also watches the known DM and group channels.
         var selected = await GetSelectedChannelAsync(client, cancellationToken);
+        RememberCallChannel(selected);
+        await SyncWatchesAsync(client, cancellationToken, joiningChannelId: selected?.ChannelId);
 
         if (selected != null)
         {
-            await SyncWatchesAsync(client, cancellationToken, joiningChannelId: selected.ChannelId);
             selected = await GetSelectedChannelAsync(client, cancellationToken);
         }
 
@@ -388,7 +396,11 @@ public class DiscordSessionService : BackgroundService
                 if (RpcPayloads.ParseVoiceState(evt.Data) is { } state)
                 {
                     var channelId = EventChannel(evt);
-                    if (channelId == Tracker.CurrentChannelId)
+                    if (evt.Name == RpcEvents.VoiceStateCreate && channelId != null && IsIdleKnownChannel(channelId))
+                    {
+                        await HandleCallStartedAsync(client, channelId, state, cancellationToken);
+                    }
+                    else if (channelId == Tracker.CurrentChannelId)
                     {
                         Tracker.UpsertParticipant(state);
                     }
@@ -434,6 +446,14 @@ public class DiscordSessionService : BackgroundService
             return;
         }
 
+        KnownChannels.Remember(call.ChannelId);
+
+        if (Tracker.IncomingCall?.ChannelId == call.ChannelId)
+        {
+            // Already raised from the caller joining voice, which can arrive first.
+            return;
+        }
+
         Logger.LogInformation("Incoming call from {Caller} on {Channel}", call.From.Username, call.ChannelId);
 
         // A new ring must be heard, even if an earlier one was ignored.
@@ -449,6 +469,89 @@ public class DiscordSessionService : BackgroundService
         // Subscribing first means nobody joining in between is missed.
         await SyncWatchesAsync(client, cancellationToken);
         await ReadOtherChannelAsync(client, call.ChannelId, cancellationToken);
+    }
+
+    /// <summary>
+    /// A known DM or group channel with nothing going on in it, as far as the agent knows:
+    /// not the current call, not ringing, not a call going on without the user. Someone
+    /// joining voice in one is a call starting.
+    /// </summary>
+    private bool IsIdleKnownChannel(string channelId)
+    {
+        return channelId != Tracker.CurrentChannelId
+            && Tracker.IncomingCall?.ChannelId != channelId
+            && !Tracker.OtherCallChannelIds.Contains(channelId)
+            && KnownChannels.Contains(channelId);
+    }
+
+    /// <summary>
+    /// Someone joined voice in an idle known channel. A call starting rings everyone else
+    /// in a DM or group, so this is a ring, the one way to see a ring while the Discord
+    /// window is focused: Discord shows no desktop notification then, so it sends no
+    /// <c>NOTIFICATION_CREATE</c>. When that event does arrive too, it is folded into
+    /// this ring. A join to a group call that was already going (with others in it)
+    /// is not a ring; that call is tracked as one going on without the user.
+    /// </summary>
+    private async Task HandleCallStartedAsync(DiscordRpcClient client, string channelId, VoiceStateInfo state, CancellationToken cancellationToken)
+    {
+        var selfId = Tracker.SelfUserId;
+        if (state.User.Id == selfId)
+        {
+            // The user starting or joining a call here: VOICE_CHANNEL_SELECT covers it.
+            return;
+        }
+
+        SelectedChannelInfo? channel = null;
+        try
+        {
+            var data = await client.SendCommandAsync(RpcCommands.GetChannel, new { ChannelId = channelId }, cancellationToken);
+            LogRaw(RpcCommands.GetChannel, data);
+            channel = RpcPayloads.ParseSelectedChannel(data);
+        }
+        catch (DiscordRpcException ex)
+        {
+            Logger.LogInformation("Discord refused to read channel {Channel}: {Message}", channelId, ex.Message);
+        }
+
+        if (channel != null && channel.VoiceStates.Any(s => s.User.Id == selfId))
+        {
+            return;
+        }
+
+        if (channel != null && channel.VoiceStates.Count(s => s.User.Id != selfId) > 1)
+        {
+            Logger.LogInformation("{Caller} joined a call already going on {Channel}", state.User.Username, channelId);
+            Tracker.ApplyOtherChannel(channel);
+            await SyncWatchesAsync(client, cancellationToken);
+            return;
+        }
+
+        Logger.LogInformation("Incoming call from {Caller} on {Channel} (seen joining voice)", state.User.Username, channelId);
+        KnownChannels.Remember(channelId);
+        Silencer.Restore("a new call is ringing");
+
+        var call = new IncomingCallDto(channelId, state.User, Clock.GetUtcNow(), channel?.ChannelType, channel?.Name);
+        if (!Tracker.RaiseIncomingCall(call))
+        {
+            return;
+        }
+
+        await SyncWatchesAsync(client, cancellationToken);
+        if (channel != null)
+        {
+            Tracker.ApplyOtherChannel(channel);
+        }
+    }
+
+    /// <summary>
+    /// Remembers a DM or group call's channel, so a call starting there later is seen.
+    /// </summary>
+    private void RememberCallChannel(SelectedChannelInfo? channel)
+    {
+        if (channel is { ChannelType: 1 or 3 })
+        {
+            KnownChannels.Remember(channel.ChannelId);
+        }
     }
 
     private async Task HandleChannelSelectAsync(DiscordRpcClient client, RpcEvent evt, CancellationToken cancellationToken)
@@ -471,6 +574,7 @@ public class DiscordSessionService : BackgroundService
         // Subscribe first, then read participants, so no join in between is missed.
         await SyncWatchesAsync(client, cancellationToken, joiningChannelId: channelId);
         var selected = await GetSelectedChannelAsync(client, cancellationToken);
+        RememberCallChannel(selected?.ChannelId == channelId ? selected : null);
 
         Tracker.SetCall(selected?.ChannelId == channelId
             ? selected
@@ -572,21 +676,7 @@ public class DiscordSessionService : BackgroundService
         await WatchLock.WaitAsync(cancellationToken);
         try
         {
-            var desired = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-            foreach (var channelId in Tracker.OtherCallChannelIds)
-            {
-                desired[channelId] = RpcEvents.VoiceStates;
-            }
-
-            if (Tracker.IncomingCall is { } ring)
-            {
-                desired[ring.ChannelId] = RpcEvents.VoiceStates;
-            }
-
-            if ((joiningChannelId ?? Tracker.CurrentChannelId) is { } current)
-            {
-                desired[current] = RpcEvents.PerChannel;
-            }
+            var desired = DesiredWatches(joiningChannelId);
 
             foreach (var (channelId, events) in Subscriptions.ToList())
             {
@@ -619,17 +709,18 @@ public class DiscordSessionService : BackgroundService
                     Subscriptions[channelId] = have;
                 }
 
-                foreach (var evt in events.Where(e => !have.Contains(e)))
+                await SubscribeMissingAsync(client, channelId, events, have, cancellationToken);
+
+                if (ReferenceEquals(events, IdleChannelEvents))
                 {
-                    try
+                    if (have.Count == 0)
                     {
-                        await client.SubscribeAsync(evt, channelId, cancellationToken);
-                        have.Add(evt);
+                        // Left the group, or it is gone: stop asking on every sync.
+                        KnownChannels.Forget(channelId);
+                        Subscriptions.Remove(channelId);
                     }
-                    catch (DiscordRpcException ex)
-                    {
-                        Logger.LogInformation("Subscribe {Event} on {Channel} refused: {Message}", evt, channelId, ex.Message);
-                    }
+
+                    continue;
                 }
 
                 if (!have.Contains(RpcEvents.VoiceStateDelete) && channelId != joiningChannelId && channelId != Tracker.CurrentChannelId)
@@ -646,6 +737,63 @@ public class DiscordSessionService : BackgroundService
         finally
         {
             WatchLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// The per-channel subscriptions the tracker's state calls for: channel → events.
+    /// </summary>
+    private Dictionary<string, IReadOnlyList<string>> DesiredWatches(string? joiningChannelId)
+    {
+        var desired = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+
+        // Known DM and group channels: a join is all it takes to see a call start.
+        // Anything more specific below replaces this.
+        foreach (var channelId in KnownChannels.All)
+        {
+            desired[channelId] = IdleChannelEvents;
+        }
+
+        foreach (var channelId in Tracker.OtherCallChannelIds)
+        {
+            desired[channelId] = RpcEvents.VoiceStates;
+        }
+
+        if (Tracker.IncomingCall is { } ring)
+        {
+            desired[ring.ChannelId] = RpcEvents.VoiceStates;
+        }
+
+        if ((joiningChannelId ?? Tracker.CurrentChannelId) is { } current)
+        {
+            desired[current] = RpcEvents.PerChannel;
+        }
+
+        return desired;
+    }
+
+    /// <summary>
+    /// Subscribes to whichever of <paramref name="events"/> on a channel are not held yet,
+    /// adding each one Discord accepts to <paramref name="have"/>.
+    /// </summary>
+    private async Task SubscribeMissingAsync(
+        DiscordRpcClient client,
+        string channelId,
+        IReadOnlyList<string> events,
+        HashSet<string> have,
+        CancellationToken cancellationToken)
+    {
+        foreach (var evt in events.Where(e => !have.Contains(e)).ToList())
+        {
+            try
+            {
+                await client.SubscribeAsync(evt, channelId, cancellationToken);
+                have.Add(evt);
+            }
+            catch (DiscordRpcException ex)
+            {
+                Logger.LogInformation("Subscribe {Event} on {Channel} refused: {Message}", evt, channelId, ex.Message);
+            }
         }
     }
 

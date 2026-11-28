@@ -629,3 +629,32 @@ carried on.
 - Spotify errors stack under the box.
 - The ring screen names the group.
 - The sheet no longer reopens by itself when rejoining a channel it was last open for.
+
+### 14.7 Rings while Discord is focused (2026-11-28)
+
+**A fresh call raises no `NOTIFICATION_CREATE` while the Discord window is focused.**
+The event mirrors desktop notifications, and Discord shows none while focused. In the
+agent log, the ring left no trace at all, only `VOICE_CHANNEL_SELECT` once the call was
+answered on the PC. A ring a minute later with Discord in the background was detected
+as usual.
+
+The fix is a second detection path. The agent keeps the last 20 DM and group channels
+it has seen a call in (`known-call-channels.json`: learned from rings and from joining a
+private call). It holds a `VOICE_STATE_CREATE` subscription on each one while nothing is
+going on there. Discord accepts that subscription on a channel with no call. A refused
+one (`4005 Invalid channel id`, seen for a deleted test DM) drops the channel. When
+someone other than the user joins voice in one of these idle channels, the agent reads
+it with `GET_CHANNEL`:
+
+- **The joiner is alone** (a DM, or the first one in a group): the call is starting.
+  That rings the Pi, with the caller from the voice state and the name from the read.
+- **Others are already in** (a group call that began before the agent was watching):
+  no ring. It becomes a call going on without the user.
+- **A `NOTIFICATION_CREATE` for a channel that is already ringing** is folded into the
+  existing ring, whichever event arrives first.
+
+Verified live: a DM ring with Discord focused now reaches the Pi.
+
+Still not covered: a first-ever caller in a channel the agent has never seen while
+Discord is focused. On Do Not Disturb, known channels now ring the Pi even though
+Discord stays quiet.

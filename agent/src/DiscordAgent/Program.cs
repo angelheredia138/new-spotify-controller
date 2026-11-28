@@ -70,6 +70,7 @@ if (!isOnlyInstance)
 builder.Services.AddSingleton<AgentEventBus>();
 builder.Services.AddSingleton<IAgentEventSink>(provider => provider.GetRequiredService<AgentEventBus>());
 builder.Services.AddSingleton<CallStateTracker>();
+builder.Services.AddSingleton<KnownCallChannels>();
 builder.Services.AddSingleton<IDiscordAudioSessions, CoreAudioDiscordSessions>();
 builder.Services.AddSingleton<RingSilencer>();
 builder.Services.AddSingleton<DiscordSessionService>();

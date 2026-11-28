@@ -78,9 +78,16 @@ can't open it.
 
 ## Requirements and known limits
 
-- **Don't use Do Not Disturb on the PC.** Incoming calls are detected from Discord's
-  desktop notifications. With Do Not Disturb on, Discord sends no notification, so the Pi
-  never sees the ring. Calls you're already in still work. *(Verified live, 2026-11-27.)*
+- **Rings are seen two ways.** The main one is Discord's desktop notification for a call
+  (`NOTIFICATION_CREATE`). Discord sends none while its window is **focused** (seen live,
+  2026-11-28) or on **Do Not Disturb** (verified live, 2026-11-27). As a fallback, the
+  agent remembers the last 20 DM and group channels you've had a call in
+  (`%LOCALAPPDATA%\DiscordAgent\known-call-channels.json`) and watches them for someone
+  joining voice. A call starting there rings the Pi whether Discord is focused or not.
+  A caller in a channel you've never had a call in is still missed while Discord is
+  focused or on Do Not Disturb, until the first call there teaches the agent the
+  channel. The fallback also rings the Pi on Do Not Disturb for known channels, even
+  though Discord itself stays quiet.
 - **Being rung into a call that's already going is invisible.** Discord announces a call
   only when it *starts*. Being rung back in after leaving, or a member pressing **Ring**
   later, sends third-party apps nothing at all, whether Discord is minimized or focused.
