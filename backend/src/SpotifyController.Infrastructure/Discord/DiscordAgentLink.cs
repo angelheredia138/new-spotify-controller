@@ -385,6 +385,7 @@ public sealed class DiscordAgentLink : IDiscordAgentLink, IAgentCommandSender
                         AgentProtocol.SpeakingType => root.Deserialize<SpeakingEvent>(AgentProtocol.JsonOptions),
                         AgentProtocol.IncomingCallType => root.Deserialize<IncomingCallEvent>(AgentProtocol.JsonOptions),
                         AgentProtocol.IncomingCallEndedType => root.Deserialize<IncomingCallEndedEvent>(AgentProtocol.JsonOptions),
+                        AgentProtocol.OngoingCallsType => root.Deserialize<OngoingCallsEvent>(AgentProtocol.JsonOptions),
                         _ => null
                     };
 

@@ -29,6 +29,9 @@ public static class RpcCommands
     /// <summary>Returns the current call and its voice states, or null.</summary>
     public const string GetSelectedVoiceChannel = "GET_SELECTED_VOICE_CHANNEL";
 
+    /// <summary>Reads any channel: its name, type and who is in its call.</summary>
+    public const string GetChannel = "GET_CHANNEL";
+
     /// <summary>Joins a call; <c>channel_id: null</c> leaves.</summary>
     public const string SelectVoiceChannel = "SELECT_VOICE_CHANNEL";
 
@@ -86,7 +89,18 @@ public static class RpcEvents
     };
 
     /// <summary>
-    /// Events scoped to one channel, re-subscribed whenever the watched channel changes.
+    /// Who is in a call the user is not in (ringing, left, missed or ignored). Speaking is
+    /// left out: nothing shows it for those calls.
+    /// </summary>
+    public static readonly IReadOnlyList<string> VoiceStates = new[]
+    {
+        VoiceStateCreate,
+        VoiceStateUpdate,
+        VoiceStateDelete
+    };
+
+    /// <summary>
+    /// Everything for the call the user is in.
     /// </summary>
     public static readonly IReadOnlyList<string> PerChannel = new[]
     {

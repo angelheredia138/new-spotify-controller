@@ -42,6 +42,13 @@ public class DiscordStateResponse
     /// The ringing call, or null when nothing is ringing.
     /// </summary>
     public DiscordIncomingCall? IncomingCall { get; set; }
+
+    /// <summary>
+    /// DM and group calls going on without the user: ones they left, missed or ignored.
+    /// Discord reports nothing when someone rings the user back into one, so these are
+    /// how the kiosk offers a way back in. Most recent first.
+    /// </summary>
+    public List<DiscordOngoingCall> OngoingCalls { get; set; } = new();
 }
 
 /// <summary>
@@ -182,4 +189,40 @@ public class DiscordIncomingCall
     /// When the ring was detected.
     /// </summary>
     public DateTimeOffset ReceivedAt { get; set; }
+
+    /// <summary>
+    /// 1 = DM, 3 = group DM; null until the agent has read the channel.
+    /// </summary>
+    public int? ChannelType { get; set; }
+
+    /// <summary>
+    /// The group's own name; null for DMs and unnamed groups.
+    /// </summary>
+    public string? ChannelName { get; set; }
+}
+
+/// <summary>
+/// A DM or group call going on without the user.
+/// </summary>
+public class DiscordOngoingCall
+{
+    /// <summary>
+    /// The channel to pass to <c>POST /api/discord/answer</c> to join it.
+    /// </summary>
+    public string ChannelId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 1 = DM, 3 = group DM.
+    /// </summary>
+    public int ChannelType { get; set; }
+
+    /// <summary>
+    /// The group's own name; null for DMs and unnamed groups.
+    /// </summary>
+    public string? Name { get; set; }
+
+    /// <summary>
+    /// Who is in it, never including the user.
+    /// </summary>
+    public List<DiscordUser> Participants { get; set; } = new();
 }

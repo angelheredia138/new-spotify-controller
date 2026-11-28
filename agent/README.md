@@ -81,9 +81,20 @@ can't open it.
 - **Don't use Do Not Disturb on the PC.** Incoming calls are detected from Discord's
   desktop notifications. With Do Not Disturb on, Discord sends no notification, so the Pi
   never sees the ring. Calls you're already in still work. *(Verified live, 2026-11-27.)*
-- **Dismissing a ring on the PC doesn't clear it on the Pi.** Discord sends no event for
-  that, so the Pi drops the ring after `Discord:IncomingCallTimeout` (60 s). The caller
-  hanging up *is* detected, within milliseconds.
+- **Being rung into a call that's already going is invisible.** Discord announces a call
+  only when it *starts*. Being rung back in after leaving, or a member pressing **Ring**
+  later, sends third-party apps nothing at all, whether Discord is minimized or focused.
+  *(Verified live, 2026-11-27.)* Instead, the Pi keeps a **"Call in progress · Join"**
+  chip for any DM or group call you left, missed or ignored, until the last person
+  leaves it.
+- **There's no real decline.** Discord's RPC can only join and leave calls. The one real
+  decline is a REST call made with your own user token, which is self-bot automation
+  and against Discord's terms. The Pi's **Ignore** mutes Discord's ringtone on the PC
+  instead (see below); the caller still hears it ringing.
+- **A ring Discord stops by itself, or one dismissed on the PC, sends no event.** Discord
+  rings for about 30 s (measured 30.1–31.5 s, for DM and group calls alike), so the Pi
+  drops the ring after `Discord:IncomingCallTimeout` (33 s). Everyone leaving the call
+  *is* detected, within milliseconds.
 - **Only one app can change Discord voice settings at a time.** Stream Deck, Touch Portal
   and similar RPC tools take that lock, and the Pi then reports
   `DISCORD_VOICE_SETTINGS_LOCKED`.
@@ -97,6 +108,32 @@ can't open it.
   Spotify endpoints.
 - **Rotating the token:** rerun `setup-discord.sh` on the Pi with the new token, update
   `Pi:AgentToken` and rerun the installer.
+
+## How "Ignore" silences the PC
+
+Discord is a Chromium app, and its audio is split by process. The ringtone, message pings
+and join sounds play from Chromium's audio service, a `Discord.exe` started with
+`--utility-sub-type=audio.mojom.AudioService`. Call voice comes from the renderer, where
+Discord's voice engine runs. Ignore mutes only the audio service's sessions, on every
+output device, the way Volume Mixer's per-app mute does. So it works mid-call without
+touching the call.
+
+- **Unmuted when sound matters again:** when Discord would stop ringing (33 s after the
+  ring), 2 s after everyone leaves the ignored call (Discord's ringtone runs on for
+  1.1–1.6 s after a hang-up), on joining any call, on a new ring, when Discord
+  disconnects, or when the agent stops.
+- **Only what it muted is unmuted.** A session you muted yourself stays muted.
+- **Crash-safe.** The muted sessions are written to `silenced-sessions.json` first, and
+  the next start unmutes them.
+- **While muted, Discord's other sounds are silent too**, for up to 33 s.
+- If the audio service can't be identified, Ignore mutes every Discord session when
+  you're not in a call, and nothing when you are.
+
+## Diagnosing
+
+Set `"Discord": { "LogRawEvents": true }` in `appsettings.Local.json` and rerun the
+installer to log every RPC event Discord sends. Message text is redacted to its length.
+It's noisy, so turn it off afterwards.
 
 ## Operating
 
@@ -119,12 +156,20 @@ and duplicated in `backend/src/SpotifyController.Infrastructure/Discord/AgentPro
 
 - **Pi → agent**, commands: `{"id":"c1","cmd":"answer","channelId":"…"}`. The `cmd`
   values are `ping`, `getState`, `answer`, `leave`, `dismissIncoming`, `setSelfMute`,
-  `setSelfDeaf`, `setUserVolume` and `setUserMute`.
+  `setSelfDeaf`, `setUserVolume` and `setUserMute`. `answer` joins any channel, which is
+  also how a call in progress is rejoined. `dismissIncoming` is Ignore.
 - **Agent → Pi**, each message has a `type`:
   - `response`: `{id, ok, error?: {code, message, rpcCode?, discordState?}, snapshot?}`
   - `snapshot`: always sent first on every connection. Carries `instanceId` and `seq`.
   - Events, each with a `seq`: `agentStatus`, `voiceSettings`, `connectionState`
-    (transitions only), `callState`, `speaking`, `incomingCall` and `incomingCallEnded`.
+    (transitions only), `callState`, `speaking`, `incomingCall`, `incomingCallEnded` and
+    `ongoingCalls`.
+  - `incomingCall` carries `channelType` and `channelName` once the agent has read the
+    channel. It's sent again with them, so a group ring can name the group.
+  - `ongoingCalls` is always the full list of calls going on without the user.
+
+The agent can watch several channels at once because Discord's `VOICE_STATE_*` and
+`SPEAKING_*` payloads include `channel_id`.
 
 `seq` increases by one per event within an agent process. The Pi discards anything at or
 below the last `seq` it applied, and asks for a fresh snapshot if it sees a gap.

@@ -35,6 +35,45 @@ public class DiscordStateStoreTests
         null);
 
     [Fact]
+    public void OngoingCallsAreReplacedWholeAndARingCarriesItsGroupName()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+
+        store.Apply(new OngoingCallsEvent(6, new[] { new OngoingCallDto("200", 3, "PI Test", new[] { Friend }) }));
+        store.Apply(new IncomingCallEvent(7, new IncomingCallDto("300", Friend, DateTimeOffset.UnixEpoch, 3, "Other group")));
+
+        var state = store.GetState();
+        var ongoing = Assert.Single(state.OngoingCalls);
+        Assert.Equal("PI Test", ongoing.Name);
+        Assert.Equal(Friend.Id, Assert.Single(ongoing.Participants).Id);
+        Assert.Equal(3, state.IncomingCall!.ChannelType);
+        Assert.Equal("Other group", state.IncomingCall.ChannelName);
+
+        store.Apply(new OngoingCallsEvent(8, Array.Empty<OngoingCallDto>()));
+        Assert.Empty(store.GetState().OngoingCalls);
+    }
+
+    [Fact]
+    public void ALostLinkDropsOngoingCallsAndAnOldAgentSendsNone()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState() with
+        {
+            OngoingCalls = new[] { new OngoingCallDto("200", 3, null, new[] { Friend }) }
+        }));
+        Assert.Single(store.GetState().OngoingCalls);
+
+        store.SetLink(DiscordAgentLinkState.Lost);
+        Assert.Empty(store.GetState().OngoingCalls);
+
+        // An agent built before ongoing calls existed leaves the field out.
+        var fresh = CreateConnectedStore();
+        fresh.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+        Assert.Empty(fresh.GetState().OngoingCalls);
+    }
+
+    [Fact]
     public void AStateIsStaleUntilTheFirstSnapshotArrives()
     {
         var store = CreateConnectedStore();

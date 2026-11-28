@@ -49,6 +49,9 @@ public static class AgentProtocol
 
     /// <summary>Message type for <see cref="IncomingCallEndedEvent"/>.</summary>
     public const string IncomingCallEndedType = "incomingCallEnded";
+
+    /// <summary>Message type for <see cref="OngoingCallsEvent"/>.</summary>
+    public const string OngoingCallsType = "ongoingCalls";
 }
 
 /// <summary>
@@ -253,6 +256,12 @@ public sealed record IncomingCallEvent(long Seq, IncomingCallDto Call) : AgentEv
 public sealed record IncomingCallEndedEvent(long Seq, string ChannelId, string Reason)
     : AgentEvent(AgentProtocol.IncomingCallEndedType, Seq);
 
+/// <summary>The calls going on without the user changed. Always the full list.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Calls">Every known call the user is not in, most recent first.</param>
+public sealed record OngoingCallsEvent(long Seq, IReadOnlyList<OngoingCallDto> Calls)
+    : AgentEvent(AgentProtocol.OngoingCallsType, Seq);
+
 /// <summary>
 /// The whole state the agent tracks.
 /// </summary>
@@ -261,12 +270,14 @@ public sealed record IncomingCallEndedEvent(long Seq, string ChannelId, string R
 /// <param name="ConnectionState">Voice connection state; null if unknown.</param>
 /// <param name="Call">The current call; null if not in one.</param>
 /// <param name="IncomingCall">The ringing call; null if none.</param>
+/// <param name="OngoingCalls">Calls going on without the user; null from agents that predate it.</param>
 public sealed record AgentStateDto(
     AgentStatusDto Status,
     VoiceSettingsDto? VoiceSettings,
     string? ConnectionState,
     CallDto? Call,
-    IncomingCallDto? IncomingCall);
+    IncomingCallDto? IncomingCall,
+    IReadOnlyList<OngoingCallDto>? OngoingCalls = null);
 
 /// <summary>
 /// Discord client status.
@@ -331,4 +342,26 @@ public sealed record ParticipantDto(
 /// <param name="ChannelId">The channel to pass to <c>answer</c>.</param>
 /// <param name="From">The caller.</param>
 /// <param name="ReceivedAt">When the agent saw the ring.</param>
-public sealed record IncomingCallDto(string ChannelId, DiscordUserDto From, DateTimeOffset ReceivedAt);
+/// <param name="ChannelType">1 = DM, 3 = group DM; null until the channel has been read.</param>
+/// <param name="ChannelName">The group's own name; null for DMs and unnamed groups.</param>
+public sealed record IncomingCallDto(
+    string ChannelId,
+    DiscordUserDto From,
+    DateTimeOffset ReceivedAt,
+    int? ChannelType = null,
+    string? ChannelName = null);
+
+/// <summary>
+/// A DM or group call that is going on without the user: one they left, missed or
+/// ignored. Discord reports nothing when someone rings the user back into such a call,
+/// so this is how the Pi offers a way back in.
+/// </summary>
+/// <param name="ChannelId">The channel to pass to <c>answer</c>.</param>
+/// <param name="ChannelType">1 = DM, 3 = group DM.</param>
+/// <param name="Name">The group's own name; null for DMs and unnamed groups.</param>
+/// <param name="Participants">Who is in it, never including the user.</param>
+public sealed record OngoingCallDto(
+    string ChannelId,
+    int ChannelType,
+    string? Name,
+    IReadOnlyList<DiscordUserDto> Participants);

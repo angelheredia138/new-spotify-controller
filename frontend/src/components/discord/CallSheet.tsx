@@ -10,7 +10,7 @@ export interface CallSheetProps {
   state: DiscordState;
   /** Whether commands can be sent right now. */
   isLive: boolean;
-  /** Dismisses the sheet (the call bar remains). */
+  /** Dismisses the sheet (the call box remains). */
   onClose: () => void;
   onLeave: () => Promise<void>;
   onMute: (mute: boolean) => Promise<void>;

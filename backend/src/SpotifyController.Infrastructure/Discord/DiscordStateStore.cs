@@ -158,6 +158,7 @@ public class DiscordStateStore : IDiscordStateStream
                 State = State with
                 {
                     IncomingCall = null,
+                    OngoingCalls = null,
                     Call = State.Call == null
                         ? null
                         : State.Call with
@@ -238,6 +239,7 @@ public class DiscordStateStore : IDiscordStateStream
             IncomingCallEvent incoming => state with { IncomingCall = incoming.Call },
             IncomingCallEndedEvent ended when state.IncomingCall?.ChannelId == ended.ChannelId =>
                 state with { IncomingCall = null },
+            OngoingCallsEvent ongoing => state with { OngoingCalls = ongoing.Calls },
             _ => state
         };
     }
@@ -280,8 +282,17 @@ public class DiscordStateStore : IDiscordStateStream
             {
                 ChannelId = state.IncomingCall.ChannelId,
                 Caller = MapUser(state.IncomingCall.From)!,
-                ReceivedAt = state.IncomingCall.ReceivedAt
-            }
+                ReceivedAt = state.IncomingCall.ReceivedAt,
+                ChannelType = state.IncomingCall.ChannelType,
+                ChannelName = state.IncomingCall.ChannelName
+            },
+            OngoingCalls = state?.OngoingCalls?.Select(c => new DiscordOngoingCall
+            {
+                ChannelId = c.ChannelId,
+                ChannelType = c.ChannelType,
+                Name = c.Name,
+                Participants = c.Participants.Select(p => MapUser(p)!).ToList()
+            }).ToList() ?? new List<DiscordOngoingCall>()
         };
     }
 

@@ -17,7 +17,8 @@ public interface IAgentEventSink
 
 /// <summary>
 /// The agent's model of Discord: client status, self voice settings, voice connection
-/// state, the current call and its participants, and any ringing call.
+/// state, the current call and its participants, any ringing call, and the DM and group
+/// calls going on without the user.
 /// <para>
 /// Every mutation that changes something emits exactly one event, stamped with the next
 /// seq, under the same lock that guards the state. Emission order therefore equals seq
@@ -42,6 +43,18 @@ public class CallStateTracker
     private string? ConnectionState;
     private CallModel? Call;
     private IncomingCallDto? Incoming;
+
+    /// <summary>
+    /// DM and group calls the user is not in but the agent watches: the ringing one, and
+    /// ones the user left, missed or ignored. Most recent first.
+    /// </summary>
+    private readonly List<OtherCallModel> OtherCalls = new();
+
+    /// <summary>What the last <see cref="OngoingCallsEvent"/> said, so only changes are published.</summary>
+    private string PublishedOngoing = string.Empty;
+
+    /// <summary>How many calls without the user are tracked at once; the oldest is dropped.</summary>
+    public const int MaxOtherCalls = 4;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CallStateTracker"/> class.
@@ -76,6 +89,20 @@ public class CallStateTracker
             lock (Gate)
             {
                 return Incoming;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The channels of the calls without the user that are being tracked.
+    /// </summary>
+    public IReadOnlyList<string> OtherCallChannelIds
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return OtherCalls.Select(c => c.ChannelId).ToList();
             }
         }
     }
@@ -119,7 +146,7 @@ public class CallStateTracker
             return new SnapshotMessage(
                 InstanceId,
                 Seq,
-                new AgentStateDto(Status, VoiceSettings, ConnectionState, Call?.ToDto(), Incoming));
+                new AgentStateDto(Status, VoiceSettings, ConnectionState, Call?.ToDto(), Incoming, OngoingLocked()));
         }
     }
 
@@ -183,20 +210,35 @@ public class CallStateTracker
 
     /// <summary>
     /// Replaces the current call. Joining the ringing call's channel resolves the ring
-    /// as answered.
+    /// as answered. Leaving a DM or group call that others are still in keeps it as a
+    /// call going on without the user, so the Pi can offer a way back in.
     /// </summary>
     /// <param name="channel">The call, or null when not in one.</param>
     public void SetCall(SelectedChannelInfo? channel)
     {
         lock (Gate)
         {
+            var previous = Call;
+            if (previous != null && previous.ChannelId != channel?.ChannelId && IsPrivateCall(previous.ChannelType))
+            {
+                var others = previous.Participants.Values.Where(p => !p.IsSelf).Select(p => p.User);
+                TrackOtherLocked(previous.ChannelId, previous.ChannelType, previous.Name, others);
+            }
+
             Call = channel == null ? null : CallModel.From(channel, Status.User?.Id);
+            if (channel != null)
+            {
+                OtherCalls.RemoveAll(c => c.ChannelId == channel.ChannelId);
+            }
+
             Sink.Publish(new CallStateEvent(++Seq, Call?.ToDto()));
 
             if (channel != null && Incoming != null && Incoming.ChannelId == channel.ChannelId)
             {
                 EndIncomingLocked(IncomingCallEndReasons.Answered);
             }
+
+            PublishOngoingLocked();
         }
     }
 
@@ -316,9 +358,135 @@ public class CallStateTracker
                 EndIncomingLocked(IncomingCallEndReasons.Timeout);
             }
 
+            // The caller is in the call they ring from; the channel read that follows
+            // fills in everyone else.
+            var tracked = OtherCalls.Find(c => c.ChannelId == call.ChannelId);
+            if (tracked == null)
+            {
+                TrackOtherLocked(call.ChannelId, call.ChannelType ?? 1, call.ChannelName, new[] { call.From });
+            }
+            else
+            {
+                tracked.Others.TryAdd(call.From.Id, call.From);
+            }
+
             Incoming = call;
             Sink.Publish(new IncomingCallEvent(++Seq, call));
+            PublishOngoingLocked();
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Applies a fresh read of a channel the user is not in: its name and type, and who
+    /// is in its call. Updates the ring on that channel too, so it can name the group.
+    /// </summary>
+    /// <param name="channel">The channel, from <c>GET_CHANNEL</c>.</param>
+    public void ApplyOtherChannel(SelectedChannelInfo channel)
+    {
+        lock (Gate)
+        {
+            if (Call?.ChannelId == channel.ChannelId)
+            {
+                return;
+            }
+
+            if (Incoming != null && Incoming.ChannelId == channel.ChannelId)
+            {
+                var enriched = Incoming with { ChannelType = channel.ChannelType, ChannelName = channel.Name };
+                if (enriched != Incoming)
+                {
+                    Incoming = enriched;
+                    Sink.Publish(new IncomingCallEvent(++Seq, Incoming));
+                }
+            }
+
+            var others = channel.VoiceStates.Where(s => s.User.Id != Status.User?.Id).Select(s => s.User).ToList();
+            if (others.Count == 0 && Incoming?.ChannelId == channel.ChannelId)
+            {
+                // Read before the caller's own voice state landed: keep what the ring said.
+                others = OtherCalls.Find(c => c.ChannelId == channel.ChannelId)?.Others.Values.ToList() ?? others;
+            }
+
+            TrackOtherLocked(channel.ChannelId, channel.ChannelType, channel.Name, others);
+            PublishOngoingLocked();
+        }
+    }
+
+    /// <summary>
+    /// Records someone joining or updating in a tracked call the user is not in.
+    /// </summary>
+    /// <param name="channelId">The call's channel.</param>
+    /// <param name="state">Their voice state.</param>
+    public void UpsertOtherCallParticipant(string channelId, VoiceStateInfo state)
+    {
+        lock (Gate)
+        {
+            var call = OtherCalls.Find(c => c.ChannelId == channelId);
+            if (call == null || state.User.Id == Status.User?.Id)
+            {
+                return;
+            }
+
+            if (call.Others.TryGetValue(state.User.Id, out var existing) && existing == state.User)
+            {
+                return;
+            }
+
+            call.Others[state.User.Id] = state.User;
+            PublishOngoingLocked();
+        }
+    }
+
+    /// <summary>
+    /// Records someone leaving a tracked call the user is not in. When the last person
+    /// leaves, the call is over: it stops being tracked, and a ring on it ends as the
+    /// caller having left.
+    /// </summary>
+    /// <param name="channelId">The call's channel.</param>
+    /// <param name="userId">Who left.</param>
+    /// <returns>True if that ended the call.</returns>
+    public bool RemoveOtherCallParticipant(string channelId, string userId)
+    {
+        lock (Gate)
+        {
+            var call = OtherCalls.Find(c => c.ChannelId == channelId);
+            if (call == null || !call.Others.Remove(userId))
+            {
+                return false;
+            }
+
+            var ended = call.Others.Count == 0;
+            if (ended)
+            {
+                OtherCalls.Remove(call);
+                if (Incoming?.ChannelId == channelId)
+                {
+                    EndIncomingLocked(IncomingCallEndReasons.CallerLeft);
+                }
+            }
+
+            PublishOngoingLocked();
+            return ended;
+        }
+    }
+
+    /// <summary>
+    /// Stops tracking a call without the user when it can no longer be kept accurate,
+    /// because Discord refused to report who leaves it. A ringing call is kept: its
+    /// timeout still ends it.
+    /// </summary>
+    /// <param name="channelId">The call's channel.</param>
+    public void ForgetOtherCall(string channelId)
+    {
+        lock (Gate)
+        {
+            if (Incoming?.ChannelId == channelId || OtherCalls.RemoveAll(c => c.ChannelId == channelId) == 0)
+            {
+                return;
+            }
+
+            PublishOngoingLocked();
         }
     }
 
@@ -374,6 +542,9 @@ public class CallStateTracker
         {
             EndIncomingLocked(IncomingCallEndReasons.Lost);
 
+            OtherCalls.Clear();
+            PublishOngoingLocked();
+
             if (Call != null)
             {
                 Call = null;
@@ -411,6 +582,62 @@ public class CallStateTracker
         var channelId = Incoming.ChannelId;
         Incoming = null;
         Sink.Publish(new IncomingCallEndedEvent(++Seq, channelId, reason));
+
+        // A ring that stopped while its call goes on (timed out, ignored) is now a call
+        // going on without the user.
+        PublishOngoingLocked();
+    }
+
+    private static bool IsPrivateCall(int channelType) => channelType is 1 or 3;
+
+    private void TrackOtherLocked(string channelId, int channelType, string? name, IEnumerable<DiscordUserDto> others)
+    {
+        OtherCalls.RemoveAll(c => c.ChannelId == channelId);
+
+        var model = new OtherCallModel(channelId, channelType, name);
+        foreach (var user in others)
+        {
+            model.Others[user.Id] = user;
+        }
+
+        if (model.Others.Count == 0)
+        {
+            return;
+        }
+
+        OtherCalls.Insert(0, model);
+        if (OtherCalls.Count > MaxOtherCalls)
+        {
+            OtherCalls.RemoveAt(OtherCalls.Count - 1);
+        }
+    }
+
+    /// <summary>
+    /// The calls without the user worth showing: tracked, someone in them, and neither
+    /// the current call nor the ringing one (which has its own screen).
+    /// </summary>
+    private List<OngoingCallDto> OngoingLocked()
+    {
+        return OtherCalls
+            .Where(c => c.ChannelId != Call?.ChannelId && c.ChannelId != Incoming?.ChannelId && c.Others.Count > 0)
+            .Select(c => c.ToDto())
+            .ToList();
+    }
+
+    private void PublishOngoingLocked()
+    {
+        var ongoing = OngoingLocked();
+        var signature = string.Join(
+            ";",
+            ongoing.Select(c => $"{c.ChannelId}|{c.ChannelType}|{c.Name}|{string.Join(",", c.Participants.Select(p => $"{p.Id}:{p.DisplayName}:{p.AvatarUrl}"))}"));
+
+        if (signature == PublishedOngoing)
+        {
+            return;
+        }
+
+        PublishedOngoing = signature;
+        Sink.Publish(new OngoingCallsEvent(++Seq, ongoing));
     }
 
     /// <summary>
@@ -457,6 +684,30 @@ public class CallStateTracker
 
             return new CallDto(ChannelId, ChannelType, GuildId, Name, participants);
         }
+    }
+
+    /// <summary>
+    /// A call without the user; only ever touched under the tracker's lock.
+    /// </summary>
+    private sealed class OtherCallModel
+    {
+        public OtherCallModel(string channelId, int channelType, string? name)
+        {
+            ChannelId = channelId;
+            ChannelType = channelType;
+            Name = name;
+        }
+
+        public string ChannelId { get; }
+
+        public int ChannelType { get; }
+
+        public string? Name { get; }
+
+        /// <summary>Everyone in it but the user, in the order they were seen.</summary>
+        public Dictionary<string, DiscordUserDto> Others { get; } = new(StringComparer.Ordinal);
+
+        public OngoingCallDto ToDto() => new(ChannelId, ChannelType, Name, Others.Values.ToList());
     }
 
     private sealed record ParticipantModel(

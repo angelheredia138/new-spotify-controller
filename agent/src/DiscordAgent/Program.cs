@@ -1,3 +1,4 @@
+using DiscordAgent.Audio;
 using DiscordAgent;
 using DiscordAgent.Auth;
 using DiscordAgent.Configuration;
@@ -69,6 +70,8 @@ if (!isOnlyInstance)
 builder.Services.AddSingleton<AgentEventBus>();
 builder.Services.AddSingleton<IAgentEventSink>(provider => provider.GetRequiredService<AgentEventBus>());
 builder.Services.AddSingleton<CallStateTracker>();
+builder.Services.AddSingleton<IDiscordAudioSessions, CoreAudioDiscordSessions>();
+builder.Services.AddSingleton<RingSilencer>();
 builder.Services.AddSingleton<DiscordSessionService>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<DiscordSessionService>());
 builder.Services.AddSingleton<AgentCommandHandler>();

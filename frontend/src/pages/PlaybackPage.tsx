@@ -112,19 +112,17 @@ export function PlaybackPage() {
           <PlaylistSelector />
         </div>
 
-        {/* Error notification */}
-        {error && (
-          <div className="absolute left-4 top-4 z-30 max-w-sm">
+        {/* Discord call control: call box and calls in progress top-left, status, sheet,
+            incoming-call overlay. The playback error stacks under the call box. */}
+        <DiscordLayer>
+          {error && (
             <ErrorMessage
               message={error}
               onRetry={syncPlaybackState}
               onDismiss={clearError}
             />
-          </div>
-        )}
-
-        {/* Discord call control: status, call bar, sheet, incoming-call overlay */}
-        <DiscordLayer />
+          )}
+        </DiscordLayer>
 
         {/* Main content: pushes everything to the bottom */}
         <div className="flex flex-1 flex-col justify-end p-4 pb-4 sm:p-6 sm:pb-8">

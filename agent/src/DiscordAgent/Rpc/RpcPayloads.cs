@@ -103,7 +103,8 @@ public static class RpcPayloads
     }
 
     /// <summary>
-    /// Reads the channel from <c>GET_SELECTED_VOICE_CHANNEL</c>.
+    /// Reads the channel from <c>GET_SELECTED_VOICE_CHANNEL</c> or <c>GET_CHANNEL</c>,
+    /// which share a shape.
     /// </summary>
     /// <param name="data">The payload; JSON null when not in a call.</param>
     /// <returns>The channel, or null when not in a call.</returns>
@@ -130,7 +131,8 @@ public static class RpcPayloads
             channelId,
             TryGetInt(data, "type", out var type) ? type : 0,
             GetString(data, "guild_id"),
-            GetString(data, "name"),
+            // An unnamed group DM comes back as "" (seen live, 2026-11-27): no name.
+            GetString(data, "name") is { Length: > 0 } name ? name : null,
             states);
     }
 
@@ -220,6 +222,72 @@ public static class RpcPayloads
                && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+    }
+
+    /// <summary>
+    /// Serializes a payload for a diagnostic log with what people wrote removed: message
+    /// text (<c>content</c>, <c>body</c>) becomes its length, and attachments and embeds
+    /// their count. Everything else (IDs, names, types) is kept, since that is what
+    /// diagnosing Discord's behavior needs.
+    /// </summary>
+    /// <param name="data">The payload.</param>
+    /// <returns>Compact JSON safe to write to the local log.</returns>
+    public static string ToRedactedJson(JsonElement data)
+    {
+        using var buffer = new MemoryStream();
+        // Relaxed escaping keeps names with non-ASCII characters readable in the log.
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            WriteRedacted(writer, data);
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static readonly HashSet<string> RedactedText = new(StringComparer.Ordinal) { "content", "body" };
+
+    private static readonly HashSet<string> RedactedLists = new(StringComparer.Ordinal) { "attachments", "embeds" };
+
+    private static void WriteRedacted(Utf8JsonWriter writer, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    if (RedactedText.Contains(property.Name) && property.Value.ValueKind == JsonValueKind.String)
+                    {
+                        writer.WriteStringValue($"<{property.Value.GetString()!.Length} chars>");
+                    }
+                    else if (RedactedLists.Contains(property.Name) && property.Value.ValueKind == JsonValueKind.Array)
+                    {
+                        writer.WriteStringValue($"<{property.Value.GetArrayLength()} items>");
+                    }
+                    else
+                    {
+                        WriteRedacted(writer, property.Value);
+                    }
+                }
+
+                writer.WriteEndObject();
+                break;
+
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    WriteRedacted(writer, item);
+                }
+
+                writer.WriteEndArray();
+                break;
+
+            default:
+                element.WriteTo(writer);
+                break;
+        }
     }
 
     private static bool IsUserAvatarUrl(string? url)

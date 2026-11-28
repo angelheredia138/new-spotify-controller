@@ -86,7 +86,8 @@ public class AgentCommandHandler
                 return new ResponseMessage(command.Id, true, Snapshot: Tracker.Snapshot());
 
             case AgentCommandNames.DismissIncoming:
-                Tracker.EndIncomingCall(IncomingCallEndReasons.Dismissed, command.ChannelId);
+                // Ignore: the Pi stops ringing and the PC goes quiet. Discord has no decline.
+                Session.IgnoreIncomingCall(command.ChannelId);
                 return Ok(command);
         }
 

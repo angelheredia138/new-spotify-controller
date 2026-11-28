@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Phone, PhoneOff } from "lucide-react";
+import { BellOff, Phone } from "lucide-react";
 import type { DiscordIncomingCall } from "../../models/discord";
+import { incomingCallLabel } from "../../utils/discordCall";
 import { AnimatedBackground } from "../playback/AnimatedBackground";
 import { DiscordAvatar } from "./DiscordAvatar";
 
@@ -12,24 +13,28 @@ export interface IncomingCallOverlayProps {
   isLive: boolean;
   /** Joins the call. */
   onAnswer: (channelId: string) => Promise<void>;
-  /** Stops showing the ring. Discord has no decline; the PC may keep ringing. */
-  onDecline: (channelId: string) => Promise<void>;
+  /**
+   * Ignores the ring: the Pi stops showing it and the PC goes quiet. Discord gives apps
+   * no real decline, so the caller still hears it ringing.
+   */
+  onIgnore: (channelId: string) => Promise<void>;
 }
 
 /**
  * Full-screen incoming-call screen: the one interaction allowed to interrupt playback.
+ * A group ring says which group, so it doesn't read as the caller ringing 1:1.
  * Uses the playback page's blurred background treatment, with the caller's avatar as
  * the image, so it reads as part of the same design. It disappears on its own when the
- * backend clears the ring — answered, caller hung up, dismissed, or timed out.
+ * backend clears the ring — answered, caller hung up, ignored, or timed out.
  */
-export function IncomingCallOverlay({ call, isLive, onAnswer, onDecline }: IncomingCallOverlayProps) {
-  const [pending, setPending] = useState<"answer" | "decline" | null>(null);
+export function IncomingCallOverlay({ call, isLive, onAnswer, onIgnore }: IncomingCallOverlayProps) {
+  const [pending, setPending] = useState<"answer" | "ignore" | null>(null);
   const disabled = !isLive || pending !== null;
 
-  const handle = async (action: "answer" | "decline") => {
+  const handle = async (action: "answer" | "ignore") => {
     setPending(action);
     try {
-      await (action === "answer" ? onAnswer(call.channelId) : onDecline(call.channelId));
+      await (action === "answer" ? onAnswer(call.channelId) : onIgnore(call.channelId));
     } finally {
       setPending(null);
     }
@@ -51,8 +56,8 @@ export function IncomingCallOverlay({ call, isLive, onAnswer, onDecline }: Incom
           <DiscordAvatar user={call.caller} sizeClassName="h-32 w-32 sm:h-40 sm:w-40 text-5xl" />
         </div>
 
-        <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-gray-300">
-          Incoming Discord call
+        <p className="mb-2 max-w-[90vw] truncate text-sm font-medium uppercase tracking-[0.2em] text-gray-300">
+          {incomingCallLabel(call)}
         </p>
         <h2 id="discord-incoming-caller" className="mb-12 text-4xl font-bold text-white sm:text-5xl">
           {call.caller.displayName}
@@ -61,14 +66,14 @@ export function IncomingCallOverlay({ call, isLive, onAnswer, onDecline }: Incom
         <div className="flex items-start gap-16 sm:gap-24">
           <div className="flex flex-col items-center gap-3">
             <button
-              onClick={() => void handle("decline")}
+              onClick={() => void handle("ignore")}
               disabled={disabled}
-              className="flex h-20 w-20 items-center justify-center rounded-full bg-red-600 text-white shadow-lg transition-transform hover:bg-red-500 active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-4 focus:ring-red-400/60"
-              aria-label={`Decline call from ${call.caller.displayName}`}
+              className="flex h-20 w-20 items-center justify-center rounded-full bg-gray-700 text-white shadow-lg transition-transform hover:bg-gray-600 active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-4 focus:ring-gray-400/60"
+              aria-label={`Ignore call from ${call.caller.displayName} and silence the PC`}
             >
-              <PhoneOff className="h-9 w-9" />
+              <BellOff className="h-9 w-9" />
             </button>
-            <span className="text-sm text-gray-300">Decline</span>
+            <span className="text-sm text-gray-300">Ignore</span>
           </div>
 
           <div className="flex flex-col items-center gap-3">

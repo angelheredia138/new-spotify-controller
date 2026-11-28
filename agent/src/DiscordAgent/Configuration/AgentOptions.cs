@@ -39,11 +39,18 @@ public class DiscordAppOptions
     public TimeSpan RefreshMargin { get; set; } = TimeSpan.FromDays(1);
 
     /// <summary>
-    /// How long a ringing call stays "incoming" if Discord never reports the caller
-    /// leaving. Discord sends no event when a ring stops, so something must expire it.
+    /// How long Discord rings. Discord sends no event when a ring stops, so the ring is
+    /// ended on the Pi, and an ignored ring unmuted, this long after it started. Measured
+    /// live (2026-11-27): Discord stops ringing about 30–31.5 s after its notification.
     /// </summary>
     [Range(typeof(TimeSpan), "00:00:10", "00:10:00")]
-    public TimeSpan IncomingCallTimeout { get; set; } = TimeSpan.FromSeconds(60);
+    public TimeSpan IncomingCallTimeout { get; set; } = TimeSpan.FromSeconds(33);
+
+    /// <summary>
+    /// Log every RPC event Discord sends, with message text redacted. For diagnosing
+    /// what Discord does and doesn't report; off by default because it is noisy.
+    /// </summary>
+    public bool LogRawEvents { get; set; }
 }
 
 /// <summary>

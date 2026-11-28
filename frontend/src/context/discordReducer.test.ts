@@ -18,6 +18,7 @@ function serverState(overrides: Partial<DiscordState> = {}): DiscordState {
     selfDeaf: false,
     connectionState: "disconnected",
     call: null,
+    ongoingCalls: [],
     incomingCall: null,
     ...overrides,
   };

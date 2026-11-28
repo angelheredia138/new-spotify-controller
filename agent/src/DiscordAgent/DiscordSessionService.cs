@@ -1,3 +1,4 @@
+using DiscordAgent.Audio;
 using DiscordAgent.Auth;
 using DiscordAgent.Configuration;
 using DiscordAgent.Models;
@@ -32,13 +33,14 @@ public class DiscordSessionService : BackgroundService
     private static readonly TimeSpan RefreshCheckInterval = TimeSpan.FromHours(1);
 
     /// <summary>How often to check whether a ring has timed out.</summary>
-    private static readonly TimeSpan RingCheckInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan RingCheckInterval = TimeSpan.FromSeconds(1);
 
     private readonly DiscordPipeLocator PipeLocator;
     private readonly DiscordConnector Connector;
     private readonly DiscordAuthenticator Authenticator;
     private readonly TokenStore Store;
     private readonly CallStateTracker Tracker;
+    private readonly RingSilencer Silencer;
     private readonly DiscordAppOptions Options;
     private readonly TimeProvider Clock;
     private readonly ILogger<DiscordSessionService> Logger;
@@ -46,7 +48,8 @@ public class DiscordSessionService : BackgroundService
     private readonly SemaphoreSlim WatchLock = new(1, 1);
 
     private volatile DiscordRpcClient? ReadyClientValue;
-    private string? WatchedChannelId;
+    /// <summary>Per-channel subscriptions held right now: channel → events.</summary>
+    private readonly Dictionary<string, HashSet<string>> Subscriptions = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DiscordSessionService"/> class.
@@ -56,6 +59,7 @@ public class DiscordSessionService : BackgroundService
     /// <param name="authenticator">The authenticator.</param>
     /// <param name="store">The token store.</param>
     /// <param name="tracker">The state tracker.</param>
+    /// <param name="silencer">Silences Discord for an ignored ring.</param>
     /// <param name="options">The Discord application options.</param>
     /// <param name="clock">The time provider.</param>
     /// <param name="logger">The logger instance.</param>
@@ -65,6 +69,7 @@ public class DiscordSessionService : BackgroundService
         DiscordAuthenticator authenticator,
         TokenStore store,
         CallStateTracker tracker,
+        RingSilencer silencer,
         IOptions<DiscordAppOptions> options,
         TimeProvider clock,
         ILogger<DiscordSessionService> logger)
@@ -74,6 +79,7 @@ public class DiscordSessionService : BackgroundService
         Authenticator = authenticator;
         Store = store;
         Tracker = tracker;
+        Silencer = silencer;
         Options = options.Value;
         Clock = clock;
         Logger = logger;
@@ -87,6 +93,8 @@ public class DiscordSessionService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        Silencer.RestoreLeftovers();
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -132,6 +140,13 @@ public class DiscordSessionService : BackgroundService
                 await Task.Delay(PipePollInterval, Clock, stoppingToken);
             }
         }
+    }
+
+    /// <inheritdoc />
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        Silencer.Restore("the agent is stopping");
+        await base.StopAsync(cancellationToken);
     }
 
     /// <summary>
@@ -197,7 +212,8 @@ public class DiscordSessionService : BackgroundService
         finally
         {
             ReadyClientValue = null;
-            WatchedChannelId = null;
+            Subscriptions.Clear();
+            Silencer.Restore("the Discord connection ended");
 
             if (client != null)
             {
@@ -240,14 +256,12 @@ public class DiscordSessionService : BackgroundService
 
         // Subscribe to the call before reading its participants, so nobody joining in
         // between is missed.
-        var selected = RpcPayloads.ParseSelectedChannel(
-            await client.SendCommandAsync(RpcCommands.GetSelectedVoiceChannel, null, cancellationToken));
+        var selected = await GetSelectedChannelAsync(client, cancellationToken);
 
         if (selected != null)
         {
-            await WatchChannelAsync(client, selected.ChannelId, cancellationToken);
-            selected = RpcPayloads.ParseSelectedChannel(
-                await client.SendCommandAsync(RpcCommands.GetSelectedVoiceChannel, null, cancellationToken));
+            await SyncWatchesAsync(client, cancellationToken, joiningChannelId: selected.ChannelId);
+            selected = await GetSelectedChannelAsync(client, cancellationToken);
         }
 
         Tracker.SetCall(selected);
@@ -265,6 +279,7 @@ public class DiscordSessionService : BackgroundService
         {
             await foreach (var evt in client.Events.ReadAllAsync(stoppingToken))
             {
+                LogRaw(evt.Name, evt.Data);
                 try
                 {
                     await HandleEventAsync(client, evt, stoppingToken);
@@ -310,11 +325,10 @@ public class DiscordSessionService : BackgroundService
                 if (expired != null)
                 {
                     Logger.LogInformation("Incoming call on {Channel} expired unanswered", expired);
-                    if (Tracker.CurrentChannelId == null)
-                    {
-                        await WatchChannelAsync(client, null, cancellationToken);
-                    }
+                    await SyncWatchesAsync(client, cancellationToken);
                 }
+
+                Silencer.Tick(Clock.GetUtcNow());
 
                 if (Clock.GetUtcNow() >= nextRefreshCheck)
                 {
@@ -371,13 +385,17 @@ public class DiscordSessionService : BackgroundService
 
             case RpcEvents.VoiceStateCreate:
             case RpcEvents.VoiceStateUpdate:
-                if (IsWatchingCurrentCall() && RpcPayloads.ParseVoiceState(evt.Data) is { } state)
+                if (RpcPayloads.ParseVoiceState(evt.Data) is { } state)
                 {
-                    Tracker.UpsertParticipant(state);
-                }
-                else
-                {
-                    Logger.LogInformation("{Event} while not in a call (ringing channel {Channel})", evt.Name, WatchedChannelId);
+                    var channelId = EventChannel(evt);
+                    if (channelId == Tracker.CurrentChannelId)
+                    {
+                        Tracker.UpsertParticipant(state);
+                    }
+                    else if (channelId != null)
+                    {
+                        Tracker.UpsertOtherCallParticipant(channelId, state);
+                    }
                 }
 
                 break;
@@ -388,13 +406,24 @@ public class DiscordSessionService : BackgroundService
 
             case RpcEvents.SpeakingStart:
             case RpcEvents.SpeakingStop:
-                if (RpcPayloads.ParseUserId(evt.Data) is { } speakerId)
+                if (RpcPayloads.ParseUserId(evt.Data) is { } speakerId && EventChannel(evt) == Tracker.CurrentChannelId)
                 {
                     Tracker.SetSpeaking(speakerId, evt.Name == RpcEvents.SpeakingStart);
                 }
 
                 break;
         }
+    }
+
+    /// <summary>
+    /// The channel a per-channel event belongs to. Discord includes <c>channel_id</c> in
+    /// <c>VOICE_STATE_*</c> and <c>SPEAKING_*</c> payloads (seen live, 2026-11-27), which
+    /// is what lets several calls be watched at once. Should a payload ever lack it, it is
+    /// taken to be the current call's, the only safe reading.
+    /// </summary>
+    private string? EventChannel(RpcEvent evt)
+    {
+        return RpcPayloads.GetString(evt.Data, "channel_id") ?? Tracker.CurrentChannelId;
     }
 
     private async Task HandleNotificationAsync(DiscordRpcClient client, RpcEvent evt, CancellationToken cancellationToken)
@@ -406,20 +435,20 @@ public class DiscordSessionService : BackgroundService
         }
 
         Logger.LogInformation("Incoming call from {Caller} on {Channel}", call.From.Username, call.ChannelId);
-        if (!Tracker.RaiseIncomingCall(call) || Tracker.CurrentChannelId != null)
+
+        // A new ring must be heard, even if an earlier one was ignored.
+        Silencer.Restore("a new call is ringing");
+
+        if (!Tracker.RaiseIncomingCall(call))
         {
-            // Already in a call: the per-channel slot belongs to it, and a ring can only
-            // expire by timeout.
             return;
         }
 
-        // Watch the ringing channel so the caller hanging up can end the ring.
-        var accepted = await WatchChannelAsync(client, call.ChannelId, cancellationToken);
-        Logger.LogInformation(
-            accepted
-                ? "Watching ringing channel {Channel} for the caller leaving"
-                : "Ringing channel {Channel} refused subscriptions; the ring will expire by timeout",
-            call.ChannelId);
+        // Watch the ringing channel (even while in another call) so everyone leaving can
+        // end the ring, then read it for the group's name and who is already in it.
+        // Subscribing first means nobody joining in between is missed.
+        await SyncWatchesAsync(client, cancellationToken);
+        await ReadOtherChannelAsync(client, call.ChannelId, cancellationToken);
     }
 
     private async Task HandleChannelSelectAsync(DiscordRpcClient client, RpcEvent evt, CancellationToken cancellationToken)
@@ -429,19 +458,24 @@ public class DiscordSessionService : BackgroundService
 
         if (channelId == null)
         {
+            // Leaving keeps the call, if others are still in it, as one going on without
+            // the user; its voice states stay watched so the Pi knows when it ends.
             Tracker.SetCall(null);
-            await WatchChannelAsync(client, Tracker.IncomingCall?.ChannelId, cancellationToken);
+            await SyncWatchesAsync(client, cancellationToken);
             return;
         }
 
+        // In a call now: whatever was silenced for an ignored ring must be heard.
+        Silencer.Restore("joined a call");
+
         // Subscribe first, then read participants, so no join in between is missed.
-        await WatchChannelAsync(client, channelId, cancellationToken);
-        var selected = RpcPayloads.ParseSelectedChannel(
-            await client.SendCommandAsync(RpcCommands.GetSelectedVoiceChannel, null, cancellationToken));
+        await SyncWatchesAsync(client, cancellationToken, joiningChannelId: channelId);
+        var selected = await GetSelectedChannelAsync(client, cancellationToken);
 
         Tracker.SetCall(selected?.ChannelId == channelId
             ? selected
             : new SelectedChannelInfo(channelId, 0, RpcPayloads.GetString(evt.Data, "guild_id"), null, Array.Empty<VoiceStateInfo>()));
+        await SyncWatchesAsync(client, cancellationToken);
     }
 
     private async Task HandleVoiceStateDeleteAsync(DiscordRpcClient client, RpcEvent evt, CancellationToken cancellationToken)
@@ -451,79 +485,163 @@ public class DiscordSessionService : BackgroundService
             return;
         }
 
-        if (IsWatchingCurrentCall())
+        var channelId = EventChannel(evt);
+        if (channelId == Tracker.CurrentChannelId)
         {
             Tracker.RemoveParticipant(userId);
             return;
         }
 
-        var incoming = Tracker.IncomingCall;
-        Logger.LogInformation("VOICE_STATE_DELETE for {User} while ringing on {Channel}", userId, WatchedChannelId);
-        if (incoming != null && incoming.From.Id == userId && Tracker.EndIncomingCall(IncomingCallEndReasons.CallerLeft, incoming.ChannelId))
+        if (channelId == null || !Tracker.RemoveOtherCallParticipant(channelId, userId))
         {
-            Logger.LogInformation("Caller {Caller} hung up before the call was answered", incoming.From.Username);
-            await WatchChannelAsync(client, null, cancellationToken);
+            return;
         }
-    }
 
-    private bool IsWatchingCurrentCall()
-    {
-        var current = Tracker.CurrentChannelId;
-        return current != null && current == WatchedChannelId;
+        // The last person left: the call is over, and so is any ring on it.
+        Logger.LogInformation("The call on {Channel} ended without the user", channelId);
+        Silencer.RestoreSoonFor(channelId, Clock.GetUtcNow());
+        await SyncWatchesAsync(client, cancellationToken);
     }
 
     /// <summary>
-    /// Moves the per-channel subscriptions to <paramref name="channelId"/>. Only one
-    /// channel is watched at a time — the current call, or while idle the ringing call —
-    /// because <c>VOICE_STATE_*</c> payloads do not say which channel they belong to.
+    /// Ignores a ringing call: the Pi stops showing it, and Discord's ringtone on the PC
+    /// is silenced until the ring is over, without touching a call the user is in. The
+    /// call stays known as one going on without the user, so it can still be joined.
     /// </summary>
-    /// <returns>True if at least one subscription was accepted (or nothing needed watching).</returns>
-    private async Task<bool> WatchChannelAsync(DiscordRpcClient client, string? channelId, CancellationToken cancellationToken)
+    /// <param name="channelId">The ring to ignore; null for whichever is ringing.</param>
+    public void IgnoreIncomingCall(string? channelId)
+    {
+        var ring = Tracker.IncomingCall;
+        if (ring == null || (channelId != null && ring.ChannelId != channelId)
+            || !Tracker.EndIncomingCall(IncomingCallEndReasons.Dismissed, ring.ChannelId))
+        {
+            return;
+        }
+
+        Silencer.Silence(ring.ChannelId, ring.ReceivedAt + Options.IncomingCallTimeout, inCall: Tracker.CurrentChannelId != null);
+    }
+
+    private async Task<SelectedChannelInfo?> GetSelectedChannelAsync(DiscordRpcClient client, CancellationToken cancellationToken)
+    {
+        var data = await client.SendCommandAsync(RpcCommands.GetSelectedVoiceChannel, null, cancellationToken);
+        LogRaw(RpcCommands.GetSelectedVoiceChannel, data);
+        return RpcPayloads.ParseSelectedChannel(data);
+    }
+
+    /// <summary>
+    /// Reads a channel the user is not in, for its name and who is in its call. Best
+    /// effort: without it the ring still shows the caller.
+    /// </summary>
+    private async Task ReadOtherChannelAsync(DiscordRpcClient client, string channelId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var data = await client.SendCommandAsync(RpcCommands.GetChannel, new { ChannelId = channelId }, cancellationToken);
+            LogRaw(RpcCommands.GetChannel, data);
+            if (RpcPayloads.ParseSelectedChannel(data) is { } channel)
+            {
+                Tracker.ApplyOtherChannel(channel);
+            }
+        }
+        catch (DiscordRpcException ex)
+        {
+            Logger.LogInformation("Discord refused to read channel {Channel}: {Message}", channelId, ex.Message);
+        }
+    }
+
+    private void LogRaw(string name, System.Text.Json.JsonElement data)
+    {
+        if (Options.LogRawEvents)
+        {
+            Logger.LogInformation("RPC {Name}: {Payload}", name, RpcPayloads.ToRedactedJson(data));
+        }
+    }
+
+    /// <summary>
+    /// Brings the per-channel subscriptions in line with what the tracker knows: every
+    /// event for the current call (or the one being joined), and voice states for the
+    /// ringing call and the calls going on without the user. Events carry their channel,
+    /// so any number can be watched at once.
+    /// <para>
+    /// A call without the user whose voice states Discord refuses to report is dropped:
+    /// without them, nobody leaving would be seen and it would never go away.
+    /// </para>
+    /// </summary>
+    private async Task SyncWatchesAsync(DiscordRpcClient client, CancellationToken cancellationToken, string? joiningChannelId = null)
     {
         await WatchLock.WaitAsync(cancellationToken);
         try
         {
-            if (channelId == WatchedChannelId)
+            var desired = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            foreach (var channelId in Tracker.OtherCallChannelIds)
             {
-                return true;
+                desired[channelId] = RpcEvents.VoiceStates;
             }
 
-            if (WatchedChannelId != null)
+            if (Tracker.IncomingCall is { } ring)
             {
-                foreach (var evt in RpcEvents.PerChannel)
+                desired[ring.ChannelId] = RpcEvents.VoiceStates;
+            }
+
+            if ((joiningChannelId ?? Tracker.CurrentChannelId) is { } current)
+            {
+                desired[current] = RpcEvents.PerChannel;
+            }
+
+            foreach (var (channelId, events) in Subscriptions.ToList())
+            {
+                var keep = desired.TryGetValue(channelId, out var wanted) ? wanted : Array.Empty<string>();
+                foreach (var evt in events.Except(keep).ToList())
                 {
                     try
                     {
-                        await client.UnsubscribeAsync(evt, WatchedChannelId, cancellationToken);
+                        await client.UnsubscribeAsync(evt, channelId, cancellationToken);
                     }
                     catch (DiscordRpcException ex)
                     {
-                        Logger.LogDebug("Unsubscribe {Event} on {Channel} refused: {Message}", evt, WatchedChannelId, ex.Message);
+                        Logger.LogDebug("Unsubscribe {Event} on {Channel} refused: {Message}", evt, channelId, ex.Message);
+                    }
+
+                    events.Remove(evt);
+                }
+
+                if (events.Count == 0)
+                {
+                    Subscriptions.Remove(channelId);
+                }
+            }
+
+            foreach (var (channelId, events) in desired)
+            {
+                if (!Subscriptions.TryGetValue(channelId, out var have))
+                {
+                    have = new HashSet<string>(StringComparer.Ordinal);
+                    Subscriptions[channelId] = have;
+                }
+
+                foreach (var evt in events.Where(e => !have.Contains(e)))
+                {
+                    try
+                    {
+                        await client.SubscribeAsync(evt, channelId, cancellationToken);
+                        have.Add(evt);
+                    }
+                    catch (DiscordRpcException ex)
+                    {
+                        Logger.LogInformation("Subscribe {Event} on {Channel} refused: {Message}", evt, channelId, ex.Message);
                     }
                 }
-            }
 
-            WatchedChannelId = channelId;
-            if (channelId == null)
-            {
-                return true;
-            }
-
-            var accepted = 0;
-            foreach (var evt in RpcEvents.PerChannel)
-            {
-                try
+                if (!have.Contains(RpcEvents.VoiceStateDelete) && channelId != joiningChannelId && channelId != Tracker.CurrentChannelId)
                 {
-                    await client.SubscribeAsync(evt, channelId, cancellationToken);
-                    accepted++;
+                    Tracker.ForgetOtherCall(channelId);
                 }
-                catch (DiscordRpcException ex)
+
+                if (have.Count == 0)
                 {
-                    Logger.LogInformation("Subscribe {Event} on {Channel} refused: {Message}", evt, channelId, ex.Message);
+                    Subscriptions.Remove(channelId);
                 }
             }
-
-            return accepted > 0;
         }
         finally
         {

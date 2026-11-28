@@ -71,6 +71,24 @@ export interface DiscordIncomingCall {
   channelId: string;
   caller: DiscordUser;
   receivedAt: string;
+  /** 1 = DM, 3 = group DM; null until the agent has read the channel. */
+  channelType: number | null;
+  /** The group's own name; null for DMs and unnamed groups. */
+  channelName: string | null;
+}
+
+/**
+ * A DM or group call going on without the user: one they left, missed or ignored.
+ * Discord reports nothing when someone rings the user back into one, so this is how
+ * the kiosk offers a way back in.
+ */
+export interface DiscordOngoingCall {
+  channelId: string;
+  channelType: number;
+  /** The group's own name; null for DMs and unnamed groups. */
+  name: string | null;
+  /** Who is in it, never including the user. */
+  participants: DiscordUser[];
 }
 
 /** Everything needed to render Discord call control. */
@@ -85,6 +103,8 @@ export interface DiscordState {
   connectionState: DiscordConnectionState;
   call: DiscordCall | null;
   incomingCall: DiscordIncomingCall | null;
+  /** Most recent first. */
+  ongoingCalls: DiscordOngoingCall[];
 }
 
 /** A message on the /api/discord/events stream. */

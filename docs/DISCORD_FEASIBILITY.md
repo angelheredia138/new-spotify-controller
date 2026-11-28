@@ -402,7 +402,7 @@ Carried from the audit: reconnection must be unconditional and never gated on be
 | 2 | **Discord removes or changes RPC** | Medium | Long-lived and widely depended upon, but explicitly a game-integration API. The WebSocket transport was *just* deprecated, showing they do narrow it |
 | 3 | **`NOTIFICATION_CREATE` depends on notification settings** | Medium | The event mirrors Discord's desktop notifications. A muted DM, "Do Not Disturb", or suppressed notifications may suppress the event and silently break call detection. **Worth testing before relying on it**, and worth documenting for the user |
 | 4 | **Voice-settings exclusive lock** | Medium | Documented and certain; conflicts with any other RPC voice tool |
-| 5 | **Group DM rings uncaptured** | Low | Only the 1:1 ring was tested. The mechanism looks channel-type agnostic, but it is an assumption |
+| 5 | **Group DM rings uncaptured** | Retired | Tested in §14.6: fresh group calls ring like DMs. Rings into a call already in progress are not reported at all |
 | 6 | **Token refresh across 7 days unproven** | Low | Standard OAuth2 refresh; handle failure as a recoverable "re-authorize" state, not a crash loop |
 | 7 | **Agent is a LAN-exposed control surface** | Low, if controlled | Mitigated by [§8.4](#84-security-and-threat-model); unbounded if skipped |
 | 8 | **Guild path untested** | Negligible | Never needed |
@@ -572,4 +572,60 @@ in §14.1.
 
 ### 14.5 Still untested
 
-Group DM rings (risk 5; needs a third account), the voice-settings lock error's exact wording (risk 4; needs a competing RPC app; matched on "lock" until it is seen), and expiry of the grant over a real 7-day gap (the refresh path itself is proven).
+The voice-settings lock error's exact wording (risk 4; needs a competing RPC app; matched on "lock" until it is seen), and expiry of the grant over a real 7-day gap (the refresh path itself is proven). Group DM rings (risk 5) are now tested: see §14.6.
+
+### 14.6 Follow-ups after first live use (prompt 12)
+
+Tested live on 2026-11-27 with three accounts: the PC's own, one on a phone, and one on a
+laptop, in a shared group DM. Raw RPC logging (`Discord:LogRawEvents`, added for this) and
+a Core Audio monitor on the PC recorded what Discord sent and played.
+
+**Being rung into a call already in progress is undetectable.** Discord's
+`NOTIFICATION_CREATE` for a call is the "X started a call" message, which is created once,
+when the call starts. Three cases were tried, and in each one Discord sent the agent
+**no event of any kind**:
+
+- being rung back in after leaving;
+- a member pressing **Ring** on someone who was in the call;
+- a member pressing **Ring** on someone who never joined it.
+
+This held with Discord minimized and with the group DM open and focused. Fresh calls were
+always detected: 5 of 5, DM and group alike. This sits alongside Do Not Disturb as a
+documented limit. The kiosk works around it with a **"Call in progress · Join"** chip for
+any DM or group call the user left, missed or ignored, kept until its last participant
+leaves.
+
+| Finding | Detail |
+| --- | --- |
+| **`VOICE_STATE_*` and `SPEAKING_*` carry `channel_id`** | Contrary to the earlier assumption that limited the agent to watching one channel. It now subscribes per channel to the current call, the ringing call and every call in progress without the user, and routes events by `channel_id` |
+| **Group names** | `GET_SELECTED_VOICE_CHANNEL` and `GET_CHANNEL` return `name: "PI Test"` for a named group and `""` for an unnamed one. The call notification's `title` is `"<caller> (<group name or member list>)"`. The kiosk shows the name, or "Group call · N people". A ring is enriched by `GET_CHANNEL` right after it is raised |
+| **Group rings end when everyone has left** | Not only the caller: someone else may have answered |
+| **Discord rings for about 30 s** | The ringtone's audio session ran 30.1–31.5 s from the notification, for DM and group rings. `IncomingCallTimeout` went from 60 s to 33 s, checked every 1 s; the Pi now clears within about 2 s of the PC going quiet |
+| **Discord's audio is split by process** | Ringtone and sounds play from Chromium's audio-service utility process (`--utility-sub-type=audio.mojom.AudioService`); call voice from the renderer. Seen on every call and ring of the session: the renderer's session was active exactly while in a call, and the audio service's exactly while ringing, including a ring during a call |
+| **The ringtone outlives a hang-up by 1.1–1.6 s** | Unmuting at once let that tail be heard, so an ignored call ending unmutes 2 s later |
+| **`ISimpleAudioVolume` IID** | Is `87CE5498-68D6-44E5-9215-6DA47EF883D8`. A wrong IID fails QueryInterface with `E_NOINTERFACE` on every session while the other session interfaces succeed, which looks like an access problem |
+
+**Ignore (note 2.4).** There is still no real decline: the RPC has none, and the REST
+`stop-ringing` endpoint needs the user's token, which is self-bot automation. The Pi's
+button is now **Ignore**. It mutes the audio service's sessions on every output device,
+recording the muted keys first so a crash can be undone at the next start. It unmutes on:
+
+- the ring's end;
+- 2 s after the ignored call empties;
+- joining a call;
+- a new ring;
+- a Discord disconnect;
+- agent shutdown.
+
+Verified live: the PC went silent at once, a message ping was heard about 35 s after the
+ring, and Ignore during a group call silenced the second ring while the call's audio
+carried on.
+
+**Kiosk.**
+
+- The top-centre call bar is replaced by an overlay-style box at the top left: call name,
+  mute, deafen and leave, then up to four rows with speaking rings, mic-muted, deafened
+  and muted-for-you icons, then "+N more". Tapping it opens the sheet.
+- Spotify errors stack under the box.
+- The ring screen names the group.
+- The sheet no longer reopens by itself when rejoining a channel it was last open for.

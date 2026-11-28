@@ -147,4 +147,25 @@ public class RpcPayloadsTests
         Assert.Equal("2", RpcPayloads.ParseUserId(Parse("""{"user":{"id":"2"}}""")));
         Assert.Null(RpcPayloads.ParseUserId(Parse("{}")));
     }
+
+    [Fact]
+    public void RedactedJsonKeepsIdsAndDropsWhatPeopleWrote()
+    {
+        var json = RpcPayloads.ToRedactedJson(Parse("""
+        {
+          "channel_id": "669304081109745703",
+          "title": "Friends",
+          "body": "secret plans",
+          "message": { "type": 0, "content": "hello", "attachments": [ {"url":"x"}, {"url":"y"} ], "embeds": [] }
+        }
+        """));
+
+        Assert.Contains("\"channel_id\":\"669304081109745703\"", json);
+        Assert.Contains("\"title\":\"Friends\"", json);
+        Assert.Contains("\"body\":\"<12 chars>\"", json);
+        Assert.Contains("\"content\":\"<5 chars>\"", json);
+        Assert.Contains("\"attachments\":\"<2 items>\"", json);
+        Assert.DoesNotContain("secret", json);
+        Assert.DoesNotContain("hello", json);
+    }
 }
