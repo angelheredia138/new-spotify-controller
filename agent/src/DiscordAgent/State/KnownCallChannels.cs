@@ -5,8 +5,9 @@ using Microsoft.Extensions.Options;
 namespace DiscordAgent.State;
 
 /// <summary>
-/// The DM and group channels the user has had calls in, most recent first, kept across
-/// restarts in <c>known-call-channels.json</c>.
+/// The DM and group channels the user has had calls in or been messaged from, most
+/// recent first, kept across restarts in <c>known-call-channels.json</c>. Each is
+/// watched for calls starting and, with <c>messages.read</c>, for new messages.
 /// <para>
 /// They exist for a second way to see a ring. <c>NOTIFICATION_CREATE</c> mirrors Discord's
 /// desktop notifications, and Discord shows none while its window is focused, so a call

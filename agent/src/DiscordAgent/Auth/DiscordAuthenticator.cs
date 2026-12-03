@@ -42,14 +42,18 @@ public sealed record AuthResult(AuthOutcome Outcome, JsonElement User);
 public class DiscordAuthenticator
 {
     /// <summary>
-    /// The scopes requested. All four are restricted; the app-owner exception grants them.
+    /// The scopes requested. All are restricted; the app-owner exception grants them.
+    /// <c>messages.read</c> lets the agent see messages in the calls it watches even while
+    /// the Discord window is focused, when Discord sends no notifications. A grant from
+    /// before it was added still works; only that falls back to notifications.
     /// </summary>
     public static readonly IReadOnlyList<string> Scopes = new[]
     {
         "rpc",
         "rpc.voice.read",
         "rpc.voice.write",
-        "rpc.notifications.read"
+        "rpc.notifications.read",
+        "messages.read"
     };
 
     /// <summary>

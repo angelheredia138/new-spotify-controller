@@ -78,6 +78,12 @@ public static class RpcEvents
     public const string SpeakingStop = "SPEAKING_STOP";
 
     /// <summary>
+    /// A message was posted in the subscribed channel. Needs <c>messages.read</c>. Unlike
+    /// <see cref="NotificationCreate"/>, it arrives while the Discord window is focused.
+    /// </summary>
+    public const string MessageCreate = "MESSAGE_CREATE";
+
+    /// <summary>
     /// Events that need no arguments and stay subscribed for the life of the connection.
     /// </summary>
     public static readonly IReadOnlyList<string> Passive = new[]

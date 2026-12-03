@@ -162,6 +162,114 @@ public static class RpcPayloads
             receivedAt);
     }
 
+    /// <summary>Discord's message types for an ordinary message and a reply.</summary>
+    private static readonly HashSet<int> ChatMessageTypes = new() { 0, 19 };
+
+    /// <summary>
+    /// Reads a <c>MESSAGE_CREATE</c> from a watched channel: an ordinary message or reply,
+    /// not the user's own. There is no notification text, so the title is the author (and
+    /// the group or channel when its name is known) and the body is the message's own
+    /// text with mentions and custom emoji made readable.
+    /// </summary>
+    /// <param name="data">The payload: <c>channel_id</c> and <c>message</c>.</param>
+    /// <param name="selfUserId">The PC's own user ID; its messages are ignored.</param>
+    /// <param name="channelName">The group's or channel's name, if it has one.</param>
+    /// <param name="receivedAt">When it arrived.</param>
+    /// <returns>The message, or null if it is not one to show.</returns>
+    public static MessageNotificationDto? TryParseCreatedMessage(
+        JsonElement data,
+        string? selfUserId,
+        string? channelName,
+        DateTimeOffset receivedAt)
+    {
+        if (data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("message", out var message)
+            || message.ValueKind != JsonValueKind.Object
+            || (GetString(data, "channel_id") ?? GetString(message, "channel_id")) is not { } channelId
+            || GetString(message, "id") is not { } messageId
+            || (TryGetInt(message, "type", out var messageType) && !ChatMessageTypes.Contains(messageType))
+            || !message.TryGetProperty("author", out var authorElement)
+            || ParseUser(authorElement) is not { } author
+            || author.Id == selfUserId)
+        {
+            return null;
+        }
+
+        if (GetString(message, "nick") is { Length: > 0 } nick)
+        {
+            author = author with { DisplayName = nick };
+        }
+
+        var media = ParseMedia(message);
+        var body = RenderContent(GetString(message, "content"), message) ?? string.Empty;
+        if (body.Length == 0 && FirstAttachmentName(message) is { } filename)
+        {
+            // What Discord's own notification says for a message that is only a file.
+            body = $"Uploaded {filename}";
+        }
+
+        if (body.Length > MaxBodyLength)
+        {
+            body = body[..(MaxBodyLength - 1)] + "…";
+        }
+
+        var title = channelName is { Length: > 0 } ? $"{author.DisplayName} ({channelName})" : author.DisplayName;
+        return new MessageNotificationDto(messageId, channelId, GetString(message, "guild_id"), author, title, body, media, receivedAt);
+    }
+
+    /// <summary>
+    /// Makes a message's raw text readable: <c>&lt;@id&gt;</c> becomes <c>@name</c> (from
+    /// the message's <c>mentions</c>), channel and role mentions become <c>#channel</c>
+    /// and <c>@role</c>, and custom emoji become <c>:name:</c>.
+    /// </summary>
+    /// <param name="content">The raw text.</param>
+    /// <param name="message">The message, for its <c>mentions</c>.</param>
+    /// <returns>The readable text, or null if there is none.</returns>
+    public static string? RenderContent(string? content, JsonElement message)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return null;
+        }
+
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (message.TryGetProperty("mentions", out var mentions) && mentions.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var mention in mentions.EnumerateArray())
+            {
+                if (ParseUser(mention) is { } user)
+                {
+                    names[user.Id] = user.DisplayName;
+                }
+            }
+        }
+
+        var text = MentionPattern.Replace(content, match => match.Groups["kind"].Value switch
+        {
+            "@" or "@!" => "@" + (names.TryGetValue(match.Groups["id"].Value, out var name) ? name : "user"),
+            "@&" => "@role",
+            "#" => "#channel",
+            _ => match.Value
+        });
+
+        return CleanText(EmojiPattern.Replace(text, match => $":{match.Groups["name"].Value}:"));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex MentionPattern =
+        new(@"<(?<kind>@!?|@&|#)(?<id>\d+)>", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex EmojiPattern =
+        new(@"<a?:(?<name>\w+):\d+>", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static string? FirstAttachmentName(JsonElement message)
+    {
+        return message.TryGetProperty("attachments", out var attachments)
+               && attachments.ValueKind == JsonValueKind.Array
+               && attachments.GetArrayLength() > 0
+            ? GetString(attachments[0], "filename")
+            : null;
+    }
+
     /// <summary>
     /// The images and videos in a message: its attachments, then what its embeds show,
     /// then, only if neither had any, direct links to media in its text. Every URL must be

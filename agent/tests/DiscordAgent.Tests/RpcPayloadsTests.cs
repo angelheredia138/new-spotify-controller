@@ -312,6 +312,67 @@ public class RpcPayloadsTests
         Assert.Equal(kind, media.SingleOrDefault()?.Kind);
     }
 
+    private const string CreatedMessage = """
+    {
+      "channel_id": "669304081109745703",
+      "message": {
+        "id": "1577866006687383582",
+        "channel_id": "669304081109745703",
+        "author": { "id": "668907344385540096", "username": "ooeygooeyeuey", "global_name": "Ooey", "avatar": "abc" },
+        "content": "hey <@282328198606487552> <:pepega:123> in <#456>",
+        "mentions": [ { "id": "282328198606487552", "username": "grompus_", "global_name": "Angel" } ],
+        "attachments": [],
+        "embeds": [],
+        "type": 0
+      }
+    }
+    """;
+
+    [Fact]
+    public void ACreatedMessageRendersMentionsAndEmoji()
+    {
+        var message = RpcPayloads.TryParseCreatedMessage(Parse(CreatedMessage), SelfId, null, Now);
+
+        Assert.NotNull(message);
+        Assert.Equal("1577866006687383582", message!.MessageId);
+        Assert.Equal("Ooey", message.Title);
+        Assert.Equal("hey @Angel :pepega: in #channel", message.Body);
+        Assert.Equal("https://cdn.discordapp.com/avatars/668907344385540096/abc.png?size=128", message.Author.AvatarUrl);
+    }
+
+    [Fact]
+    public void ACreatedMessageInAGroupNamesTheGroup()
+    {
+        var message = RpcPayloads.TryParseCreatedMessage(Parse(CreatedMessage), SelfId, "PI Test", Now);
+
+        Assert.Equal("Ooey (PI Test)", message!.Title);
+    }
+
+    [Fact]
+    public void AFileOnlyMessageSaysWhatWasUploaded()
+    {
+        var message = RpcPayloads.TryParseCreatedMessage(Parse("""
+        {
+          "channel_id": "1",
+          "message": {
+            "id": "2", "type": 0, "content": "",
+            "author": { "id": "3", "username": "friend" },
+            "attachments": [ { "filename": "image.png", "content_type": "image/png", "url": "https://cdn.discordapp.com/attachments/1/2/image.png" } ]
+          }
+        }
+        """), SelfId, null, Now);
+
+        Assert.Equal("Uploaded image.png", message!.Body);
+        Assert.Single(message.Media);
+    }
+
+    [Fact]
+    public void OwnAndSystemMessagesAreNotShown()
+    {
+        Assert.Null(RpcPayloads.TryParseCreatedMessage(Parse(CreatedMessage), "668907344385540096", null, Now));
+        Assert.Null(RpcPayloads.TryParseCreatedMessage(Parse(CallNotification), SelfId, null, Now));
+    }
+
     [Fact]
     public void MediaIsCappedPerMessage()
     {

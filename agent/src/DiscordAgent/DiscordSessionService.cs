@@ -56,6 +56,22 @@ public class DiscordSessionService : BackgroundService
     private readonly Dictionary<string, HashSet<string>> Subscriptions = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Discord refused <c>MESSAGE_CREATE</c> on this connection: the grant predates
+    /// <c>messages.read</c>. Messages then come only from notifications.
+    /// </summary>
+    private bool MessageEventsRefused;
+
+    /// <summary>
+    /// Channels where Discord refused <c>MESSAGE_CREATE</c>, per connection, so it is not
+    /// asked again on every sync. Without <c>messages.read</c> every channel answers
+    /// <c>4005 Invalid channel id</c> (seen live, 2026-12-02).
+    /// </summary>
+    private readonly HashSet<string> MessageRefusedChannels = new(StringComparer.Ordinal);
+
+    /// <summary>Group and channel names read for message titles, per connection. Null for DMs.</summary>
+    private readonly Dictionary<string, string?> ChannelNames = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="DiscordSessionService"/> class.
     /// </summary>
     /// <param name="pipeLocator">The pipe locator.</param>
@@ -220,6 +236,9 @@ public class DiscordSessionService : BackgroundService
         {
             ReadyClientValue = null;
             Subscriptions.Clear();
+            ChannelNames.Clear();
+            MessageRefusedChannels.Clear();
+            MessageEventsRefused = false;
             Silencer.Restore("the Discord connection ended");
 
             if (client != null)
@@ -416,6 +435,10 @@ public class DiscordSessionService : BackgroundService
                 await HandleVoiceStateDeleteAsync(client, evt, cancellationToken);
                 break;
 
+            case RpcEvents.MessageCreate:
+                await HandleMessageCreatedAsync(client, evt, cancellationToken);
+                break;
+
             case RpcEvents.SpeakingStart:
             case RpcEvents.SpeakingStop:
                 if (RpcPayloads.ParseUserId(evt.Data) is { } speakerId && EventChannel(evt) == Tracker.CurrentChannelId)
@@ -443,7 +466,7 @@ public class DiscordSessionService : BackgroundService
         var call = RpcPayloads.TryParseIncomingCall(evt.Data, Tracker.SelfUserId, Clock.GetUtcNow());
         if (call == null)
         {
-            HandleMessageNotification(evt);
+            await HandleMessageNotificationAsync(client, evt, cancellationToken);
             return;
         }
 
@@ -475,9 +498,11 @@ public class DiscordSessionService : BackgroundService
     /// <summary>
     /// Passes a message's desktop notification on to the Pi, which shows it as a toast.
     /// Discord raises these only when it would show a desktop notification: not while
-    /// its window is focused, and not on Do Not Disturb.
+    /// its window is focused, and not on Do Not Disturb. So a DM or group that messages
+    /// the user is remembered and watched from then on: its later messages arrive as
+    /// <c>MESSAGE_CREATE</c> (focused or not), and a call starting there is seen too.
     /// </summary>
-    private void HandleMessageNotification(RpcEvent evt)
+    private async Task HandleMessageNotificationAsync(DiscordRpcClient client, RpcEvent evt, CancellationToken cancellationToken)
     {
         if (!Options.ForwardMessageNotifications
             || RpcPayloads.TryParseMessageNotification(evt.Data, Tracker.SelfUserId, Clock.GetUtcNow()) is not { } message)
@@ -494,6 +519,68 @@ public class DiscordSessionService : BackgroundService
                 message.ChannelId,
                 message.Media.Count);
         }
+
+        if (message.GuildId == null && KnownChannels.Remember(message.ChannelId))
+        {
+            await SyncWatchesAsync(client, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A message posted in a watched channel. Unlike its notification, this arrives while
+    /// the Discord window is focused. When both arrive, the second is dropped by message ID.
+    /// </summary>
+    private async Task HandleMessageCreatedAsync(DiscordRpcClient client, RpcEvent evt, CancellationToken cancellationToken)
+    {
+        if (!Options.ForwardMessageNotifications || RpcPayloads.GetString(evt.Data, "channel_id") is not { } channelId)
+        {
+            return;
+        }
+
+        var name = await ChannelNameAsync(client, channelId, cancellationToken);
+        if (RpcPayloads.TryParseCreatedMessage(evt.Data, Tracker.SelfUserId, name, Clock.GetUtcNow()) is not { } message)
+        {
+            return;
+        }
+
+        if (Tracker.AddNotification(message))
+        {
+            // Never the text: the log stays free of what people wrote.
+            Logger.LogInformation(
+                "Message from {Author} on {Channel} ({MediaCount} media)",
+                message.Author.Username,
+                message.ChannelId,
+                message.Media.Count);
+        }
+    }
+
+    /// <summary>
+    /// A group's or server channel's name for a message title, read once per connection.
+    /// Null for DMs, unnamed groups, and channels Discord won't read.
+    /// </summary>
+    private async Task<string?> ChannelNameAsync(DiscordRpcClient client, string channelId, CancellationToken cancellationToken)
+    {
+        if (ChannelNames.TryGetValue(channelId, out var cached))
+        {
+            return cached;
+        }
+
+        string? name = null;
+        try
+        {
+            var data = await client.SendCommandAsync(RpcCommands.GetChannel, new { ChannelId = channelId }, cancellationToken);
+            if (RpcPayloads.ParseSelectedChannel(data) is { ChannelType: not 1 } channel)
+            {
+                name = channel.Name;
+            }
+        }
+        catch (DiscordRpcException ex)
+        {
+            Logger.LogDebug("Discord refused to read channel {Channel}: {Message}", channelId, ex.Message);
+        }
+
+        ChannelNames[channelId] = name;
+        return name;
     }
 
     /// <summary>
@@ -701,7 +788,7 @@ public class DiscordSessionService : BackgroundService
         await WatchLock.WaitAsync(cancellationToken);
         try
         {
-            var desired = DesiredWatches(joiningChannelId);
+            var (desired, idle) = DesiredWatches(joiningChannelId);
 
             foreach (var (channelId, events) in Subscriptions.ToList())
             {
@@ -736,7 +823,7 @@ public class DiscordSessionService : BackgroundService
 
                 await SubscribeMissingAsync(client, channelId, events, have, cancellationToken);
 
-                if (ReferenceEquals(events, IdleChannelEvents))
+                if (idle.Contains(channelId))
                 {
                     if (have.Count == 0)
                     {
@@ -766,9 +853,11 @@ public class DiscordSessionService : BackgroundService
     }
 
     /// <summary>
-    /// The per-channel subscriptions the tracker's state calls for: channel → events.
+    /// The per-channel subscriptions the tracker's state calls for: channel → events, and
+    /// which of those channels are idle known ones. Every watched channel also gets
+    /// <c>MESSAGE_CREATE</c>, unless forwarding is off or Discord refused it.
     /// </summary>
-    private Dictionary<string, IReadOnlyList<string>> DesiredWatches(string? joiningChannelId)
+    private (Dictionary<string, IReadOnlyList<string>> Desired, HashSet<string> Idle) DesiredWatches(string? joiningChannelId)
     {
         var desired = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
@@ -794,7 +883,17 @@ public class DiscordSessionService : BackgroundService
             desired[current] = RpcEvents.PerChannel;
         }
 
-        return desired;
+        var idle = desired.Where(d => ReferenceEquals(d.Value, IdleChannelEvents)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal);
+
+        if (Options.ForwardMessageNotifications && !MessageEventsRefused)
+        {
+            foreach (var channelId in desired.Keys.ToList())
+            {
+                desired[channelId] = desired[channelId].Append(RpcEvents.MessageCreate).ToList();
+            }
+        }
+
+        return (desired, idle);
     }
 
     /// <summary>
@@ -810,13 +909,31 @@ public class DiscordSessionService : BackgroundService
     {
         foreach (var evt in events.Where(e => !have.Contains(e)).ToList())
         {
+            if (evt == RpcEvents.MessageCreate && (MessageEventsRefused || MessageRefusedChannels.Contains(channelId)))
+            {
+                continue;
+            }
+
             try
             {
                 await client.SubscribeAsync(evt, channelId, cancellationToken);
                 have.Add(evt);
             }
+            catch (DiscordRpcException ex) when (evt == RpcEvents.MessageCreate && ex.Code == DiscordRpcException.NotAuthenticatedCode)
+            {
+                // Once per connection, not once per channel per sync.
+                MessageEventsRefused = true;
+                Logger.LogWarning(
+                    "Discord refused message events ({Message}); messages will show only while Discord is in the background. Run DiscordAgent --authorize to grant messages.read",
+                    ex.RpcMessage);
+            }
             catch (DiscordRpcException ex)
             {
+                if (evt == RpcEvents.MessageCreate)
+                {
+                    MessageRefusedChannels.Add(channelId);
+                }
+
                 Logger.LogInformation("Subscribe {Event} on {Channel} refused: {Message}", evt, channelId, ex.Message);
             }
         }

@@ -144,8 +144,19 @@ the call box. A toast shows Discord's own title and text, plus the first image, 
 video in the message. Images and GIFs play. Tenor and Giphy GIFs arrive as MP4s and loop
 silently, as they do in Discord. Spoilers stay blurred until tapped.
 
-- **Same limits as rings:** nothing arrives while the Discord window is focused or on
-  Do Not Disturb, because Discord shows no desktop notification then.
+- **While Discord is focused,** Discord sends no notifications, so the agent also
+  subscribes to new messages (`MESSAGE_CREATE`) on the channels it watches. That's the
+  call you're in, any ringing call, and the last 20 DMs and groups you've had a call in
+  or been messaged from. A chat starts being watched the first time one of its messages
+  arrives as a notification (Discord in the background). Messages from anywhere else,
+  such as servers, still need Discord in the background. A message that arrives both
+  ways shows once.
+- **This needs the `messages.read` scope.** A grant made before it was added still works,
+  but without it messages show only while Discord is in the background. Rerun
+  `DiscordAgent --authorize` to add it. Without the scope, Discord refuses message events
+  with `4005 Invalid channel id`.
+- **Do Not Disturb** suppresses notifications. Messages in watched chats still come
+  through.
 - **Link previews may be missing.** The notification fires when the message is created.
   Discord sometimes builds a link's preview a moment later, and the RPC has no event for
   that. Attachments and media links on Discord, Tenor, Giphy or Imgur always show.

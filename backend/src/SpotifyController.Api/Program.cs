@@ -37,13 +37,28 @@ if (app.Environment.IsDevelopment())
 // idle connections from being reaped by anything in between.
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
 
-// Serve the built React frontend from wwwroot
+// Serve the built React frontend from wwwroot. Without Cache-Control, Chromium guesses
+// how long index.html stays fresh (a tenth of its age) and the kiosk kept running an old
+// build for hours after a deploy. index.html is now revalidated on every load (a cheap
+// 304 through its ETag), and the Vite assets it names, whose file names change with
+// their content, are cached for good.
+var frontendFiles = new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        context.Context.Response.Headers.CacheControl =
+            context.Context.Request.Path.StartsWithSegments("/assets")
+                ? "public, max-age=31536000, immutable"
+                : "no-cache";
+    }
+};
+
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(frontendFiles);
 
 app.MapControllers();
 
 // SPA fallback: any unmatched route serves index.html so React Router works
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", frontendFiles);
 
 app.Run();
