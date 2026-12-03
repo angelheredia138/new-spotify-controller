@@ -251,8 +251,7 @@ public class RpcPayloadsTests
 
         Assert.Equal(2, media.Count);
         Assert.Equal("image", media[0].Kind);
-        // A GIF comes from the original file, so it surely animates.
-        Assert.Equal("https://cdn.discordapp.com/attachments/1/2/cat.gif?ex=1", media[0].Url);
+        Assert.Equal("https://media.discordapp.net/attachments/1/2/cat.gif?ex=1", media[0].Url);
         Assert.Equal(320, media[0].Width);
         Assert.False(media[0].IsSpoiler);
         Assert.Equal("video", media[1].Kind);

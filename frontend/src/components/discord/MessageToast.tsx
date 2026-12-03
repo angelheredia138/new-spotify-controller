@@ -137,20 +137,6 @@ interface ToastMediaProps {
 }
 
 /**
- * Mutes a video and starts it. React may set `src` before `muted`, and Chromium refuses
- * to autoplay a video that wasn't muted when it loaded: the toast then showed only the
- * still poster, so GIFs didn't move (2026-12-02).
- */
-function startMuted(video: HTMLVideoElement | null) {
-  if (video) {
-    video.muted = true;
-    video.play().catch(() => {
-      // Can't play: the poster stays, and onError falls back to the still.
-    });
-  }
-}
-
-/**
  * The picture. Animated GIFs play as images; Tenor, Klipy and Giphy GIFs (MP4s) and
  * videos loop silently, the way Discord shows them. A video that won't play falls back
  * to its still, and anything that won't load at all is left out.
@@ -173,7 +159,6 @@ function ToastMedia({ media, sizeClassName, isRevealed, onReveal }: ToastMediaPr
     <div className="relative overflow-hidden rounded-lg">
       {playVideo ? (
         <video
-          ref={startMuted}
           src={media.url}
           poster={media.posterUrl ?? undefined}
           className={className}

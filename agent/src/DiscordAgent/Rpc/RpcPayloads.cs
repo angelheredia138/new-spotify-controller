@@ -413,14 +413,12 @@ public static class RpcPayloads
         var proxied = TrustedUrl(GetString(attachment, "proxy_url"));
         var original = TrustedUrl(GetString(attachment, "url"));
 
-        // An uploaded GIF comes from the original file, which certainly animates. Other
-        // pictures come scaled down through Discord's media proxy: a phone photo is
-        // 12 MP, and decoding a few of those at full size froze the Pi (2026-12-02).
-        var isGif = string.Equals(contentType, "image/gif", StringComparison.OrdinalIgnoreCase)
-                    || filename.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
-        var url = kind == MessageMediaKinds.Image && !isGif
+        // Pictures come scaled down through Discord's media proxy: a phone photo is 12 MP,
+        // and decoding a few of those at full size froze the Pi (2026-12-02). Scaled
+        // leaves GIFs whole.
+        var url = kind == MessageMediaKinds.Image
             ? Scaled(proxied, width, height) ?? original
-            : isGif ? original ?? proxied : proxied ?? original;
+            : proxied ?? original;
         if (kind == null || url == null)
         {
             return null;
