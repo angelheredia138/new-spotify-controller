@@ -240,6 +240,14 @@ public class DiscordStateStore : IDiscordStateStream
             IncomingCallEndedEvent ended when state.IncomingCall?.ChannelId == ended.ChannelId =>
                 state with { IncomingCall = null },
             OngoingCallsEvent ongoing => state with { OngoingCalls = ongoing.Calls },
+            NotificationEvent notification => state with
+            {
+                Notifications = new[] { notification.Notification }
+                    .Concat((state.Notifications ?? Array.Empty<MessageNotificationDto>())
+                        .Where(n => n.MessageId != notification.Notification.MessageId))
+                    .Take(AgentProtocol.MaxNotifications)
+                    .ToList()
+            },
             _ => state
         };
     }
@@ -292,7 +300,26 @@ public class DiscordStateStore : IDiscordStateStream
                 ChannelType = c.ChannelType,
                 Name = c.Name,
                 Participants = c.Participants.Select(p => MapUser(p)!).ToList()
-            }).ToList() ?? new List<DiscordOngoingCall>()
+            }).ToList() ?? new List<DiscordOngoingCall>(),
+            Notifications = state?.Notifications?.Select(n => new DiscordNotification
+            {
+                Id = n.MessageId,
+                ChannelId = n.ChannelId,
+                GuildId = n.GuildId,
+                Author = MapUser(n.Author)!,
+                Title = n.Title,
+                Body = n.Body,
+                Media = n.Media.Select(m => new DiscordMessageMedia
+                {
+                    Kind = m.Kind,
+                    Url = m.Url,
+                    PosterUrl = m.PosterUrl,
+                    Width = m.Width,
+                    Height = m.Height,
+                    IsSpoiler = m.IsSpoiler
+                }).ToList(),
+                ReceivedAt = n.ReceivedAt
+            }).ToList() ?? new List<DiscordNotification>()
         };
     }
 

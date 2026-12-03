@@ -4,7 +4,9 @@ import { ErrorMessage } from "../ErrorMessage";
 import { CallBox } from "./CallBox";
 import { CallSheet } from "./CallSheet";
 import { DiscordStatus } from "./DiscordStatus";
+import type { DiscordNotification } from "../../models/discord";
 import { IncomingCallOverlay } from "./IncomingCallOverlay";
+import { NotificationToasts } from "./NotificationToasts";
 import { OngoingCallChip } from "./OngoingCallChip";
 
 /** Props for the DiscordLayer component. */
@@ -19,9 +21,11 @@ export interface DiscordLayerProps {
 /** How many calls-in-progress chips to show at once; the most recent come first. */
 const MAX_ONGOING_CHIPS = 2;
 
+const NO_NOTIFICATIONS: DiscordNotification[] = [];
+
 /**
  * Everything Discord on the playback page: the call box and calls-in-progress chips in
- * the top-left corner, the status pill at the top centre, the call sheet, the
+ * the top-left corner, message toasts beside them, the status pill at the top centre, the call sheet, the
  * incoming-call overlay, and command errors. While idle and healthy it shows nothing,
  * so the playback design is untouched until there is something to show.
  */
@@ -45,33 +49,40 @@ export function DiscordLayer({ children }: DiscordLayerProps) {
   const ongoing = state?.ongoingCalls?.slice(0, MAX_ONGOING_CHIPS) ?? [];
   const sheetOpen = call !== null && sheetChannelId === call.channelId;
   const hasCorner = call !== null || ongoing.length > 0 || Boolean(children);
+  // A stable empty list: a fresh [] on every render would look like a new push.
+  const notifications = state ? (state.notifications ?? NO_NOTIFICATIONS) : null;
 
   return (
     <>
-      {hasCorner && (
-        <div className="absolute left-4 top-4 z-30 flex max-w-sm flex-col items-start gap-2">
-          {state && call && (
-            <div className={discord.isStale ? "opacity-60" : undefined}>
-              <CallBox
-                state={state}
-                isLive={discord.isLive}
-                onOpen={() => setSheetChannelId(call.channelId)}
-                onMute={discord.setSelfMute}
-                onDeafen={discord.setSelfDeafen}
-                onLeave={discord.leave}
-              />
-            </div>
-          )}
+      {/* The corner column, and message toasts to its right (in the corner when it's empty). */}
+      <div className="pointer-events-none absolute left-4 top-4 z-30 flex items-start gap-3">
+        {hasCorner && (
+          <div className="pointer-events-auto flex max-w-sm flex-col items-start gap-2">
+            {state && call && (
+              <div className={discord.isStale ? "opacity-60" : undefined}>
+                <CallBox
+                  state={state}
+                  isLive={discord.isLive}
+                  onOpen={() => setSheetChannelId(call.channelId)}
+                  onMute={discord.setSelfMute}
+                  onDeafen={discord.setSelfDeafen}
+                  onLeave={discord.leave}
+                />
+              </div>
+            )}
 
-          {ongoing.map((c) => (
-            <div key={c.channelId} className={discord.isStale ? "opacity-60" : undefined}>
-              <OngoingCallChip call={c} isLive={discord.isLive} onJoin={discord.answer} />
-            </div>
-          ))}
+            {ongoing.map((c) => (
+              <div key={c.channelId} className={discord.isStale ? "opacity-60" : undefined}>
+                <OngoingCallChip call={c} isLive={discord.isLive} onJoin={discord.answer} />
+              </div>
+            ))}
 
-          {children}
-        </div>
-      )}
+            {children}
+          </div>
+        )}
+
+        <NotificationToasts notifications={notifications} isLive={!discord.isStale} />
+      </div>
 
       {state && discord.status && (
         <div className="absolute left-1/2 top-4 z-30 -translate-x-1/2">

@@ -102,6 +102,269 @@ public static class RpcPayloads
         return new IncomingCallDto(channelId, caller, receivedAt);
     }
 
+    /// <summary>The longest notification text passed on; Discord's own are shorter.</summary>
+    public const int MaxBodyLength = 500;
+
+    /// <summary>The most images or videos passed on per message.</summary>
+    public const int MaxMediaPerMessage = 4;
+
+    /// <summary>
+    /// Reads a <c>NOTIFICATION_CREATE</c> for a message: anything but a call, and not the
+    /// user's own. The text shown is Discord's own notification <c>title</c> and
+    /// <c>body</c>, which already render mentions, emoji and system messages (a renamed
+    /// group, say) the way the desktop notification does.
+    /// </summary>
+    /// <param name="data">The payload.</param>
+    /// <param name="selfUserId">The PC's own user ID; a message authored by it is ignored.</param>
+    /// <param name="receivedAt">When it arrived.</param>
+    /// <returns>The message, or null if this notification is not one to show.</returns>
+    public static MessageNotificationDto? TryParseMessageNotification(JsonElement data, string? selfUserId, DateTimeOffset receivedAt)
+    {
+        if (data.ValueKind != JsonValueKind.Object
+            || GetString(data, "channel_id") is not { } channelId
+            || !data.TryGetProperty("message", out var message)
+            || message.ValueKind != JsonValueKind.Object
+            || GetString(message, "id") is not { } messageId
+            || (TryGetInt(message, "type", out var messageType) && messageType == CallMessageType)
+            || !message.TryGetProperty("author", out var authorElement)
+            || ParseUser(authorElement) is not { } author
+            || author.Id == selfUserId)
+        {
+            return null;
+        }
+
+        // A server nickname beats the global display name, as in Discord's own notification.
+        if (GetString(message, "nick") is { Length: > 0 } nick)
+        {
+            author = author with { DisplayName = nick };
+        }
+
+        var icon = GetString(data, "icon_url");
+        if (GetString(authorElement, "avatar") == null && IsUserAvatarUrl(icon))
+        {
+            author = author with { AvatarUrl = icon };
+        }
+
+        var body = CleanText(GetString(data, "body")) ?? CleanText(GetString(message, "content")) ?? string.Empty;
+        if (body.Length > MaxBodyLength)
+        {
+            body = body[..(MaxBodyLength - 1)] + "…";
+        }
+
+        return new MessageNotificationDto(
+            messageId,
+            channelId,
+            GetString(message, "guild_id"),
+            author,
+            CleanText(GetString(data, "title")) ?? author.DisplayName,
+            body,
+            ParseMedia(message),
+            receivedAt);
+    }
+
+    /// <summary>
+    /// The images and videos in a message: its attachments, then what its embeds show,
+    /// then, only if neither had any, direct links to media in its text. Every URL must be
+    /// https on <see cref="IsTrustedMediaHost"/>, so a message cannot make the kiosk fetch
+    /// from a server of the sender's choosing (Discord's own proxy exists for the same reason).
+    /// </summary>
+    /// <param name="message">The message object.</param>
+    /// <returns>Up to <see cref="MaxMediaPerMessage"/> items.</returns>
+    public static IReadOnlyList<MessageMediaDto> ParseMedia(JsonElement message)
+    {
+        var media = new List<MessageMediaDto>();
+
+        void Add(MessageMediaDto? item)
+        {
+            if (item != null && media.Count < MaxMediaPerMessage && media.All(m => m.Url != item.Url))
+            {
+                media.Add(item);
+            }
+        }
+
+        if (message.TryGetProperty("attachments", out var attachments) && attachments.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var attachment in attachments.EnumerateArray())
+            {
+                Add(ParseAttachment(attachment));
+            }
+        }
+
+        if (message.TryGetProperty("embeds", out var embeds) && embeds.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var embed in embeds.EnumerateArray())
+            {
+                Add(ParseEmbed(embed));
+            }
+        }
+
+        if (media.Count == 0 && GetString(message, "content") is { } content)
+        {
+            foreach (var link in content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                Add(ParseMediaLink(link.Trim('<', '>')));
+            }
+        }
+
+        return media;
+    }
+
+    /// <summary>
+    /// Whether media may be loaded from this host: Discord's CDN and media proxy, and the
+    /// GIF and image hosts Discord itself embeds.
+    /// </summary>
+    /// <param name="host">The URL's host.</param>
+    /// <returns>True if trusted.</returns>
+    public static bool IsTrustedMediaHost(string host)
+    {
+        host = host.ToLowerInvariant();
+        return host is "cdn.discordapp.com" or "media.discordapp.net"
+                   or "media.tenor.com" or "c.tenor.com"
+                   or "i.giphy.com" or "media.giphy.com" or "i.imgur.com"
+               || host.EndsWith(".discordapp.net", StringComparison.Ordinal)
+               || (host.StartsWith("media", StringComparison.Ordinal) && host.EndsWith(".giphy.com", StringComparison.Ordinal));
+    }
+
+    private static MessageMediaDto? ParseAttachment(JsonElement attachment)
+    {
+        if (attachment.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var url = TrustedUrl(GetString(attachment, "proxy_url")) ?? TrustedUrl(GetString(attachment, "url"));
+        if (url == null)
+        {
+            return null;
+        }
+
+        var filename = GetString(attachment, "filename") ?? string.Empty;
+        var kind = KindFromContentType(GetString(attachment, "content_type")) ?? KindFromPath(filename);
+        if (kind == null)
+        {
+            return null;
+        }
+
+        // Attachment flag 1 << 3 is IS_SPOILER; older clients mark it in the filename only.
+        var spoiler = filename.StartsWith("SPOILER_", StringComparison.Ordinal)
+                      || (TryGetInt(attachment, "flags", out var flags) && (flags & 8) != 0);
+
+        return new MessageMediaDto(kind, url, null, GetOptionalInt(attachment, "width"), GetOptionalInt(attachment, "height"), spoiler);
+    }
+
+    private static MessageMediaDto? ParseEmbed(JsonElement embed)
+    {
+        if (embed.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var thumbnail = embed.TryGetProperty("thumbnail", out var t) && t.ValueKind == JsonValueKind.Object ? t : default;
+        var image = embed.TryGetProperty("image", out var i) && i.ValueKind == JsonValueKind.Object ? i : default;
+        var video = embed.TryGetProperty("video", out var v) && v.ValueKind == JsonValueKind.Object ? v : default;
+
+        // Tenor and Giphy GIFs arrive as "gifv": an MP4 that Discord loops silently.
+        if (GetString(embed, "type") == "gifv" && MediaUrl(video) is { } videoUrl)
+        {
+            return new MessageMediaDto(
+                MessageMediaKinds.Video,
+                videoUrl,
+                MediaUrl(thumbnail),
+                GetOptionalInt(video, "width"),
+                GetOptionalInt(video, "height"),
+                false);
+        }
+
+        // An image link puts the picture in thumbnail; rich, article and video embeds
+        // (YouTube, say) have a preview in image or thumbnail.
+        foreach (var candidate in new[] { image, thumbnail })
+        {
+            if (MediaUrl(candidate) is { } imageUrl)
+            {
+                return new MessageMediaDto(
+                    MessageMediaKinds.Image,
+                    imageUrl,
+                    null,
+                    GetOptionalInt(candidate, "width"),
+                    GetOptionalInt(candidate, "height"),
+                    false);
+            }
+        }
+
+        return null;
+    }
+
+    private static MessageMediaDto? ParseMediaLink(string link)
+    {
+        if (TrustedUrl(link) is not { } url)
+        {
+            return null;
+        }
+
+        return KindFromPath(new Uri(url).AbsolutePath) is { } kind
+            ? new MessageMediaDto(kind, url, null, null, null, false)
+            : null;
+    }
+
+    /// <summary>The proxied URL of an embed's image, thumbnail or video, else its own if trusted.</summary>
+    private static string? MediaUrl(JsonElement element)
+    {
+        return element.ValueKind == JsonValueKind.Object
+            ? TrustedUrl(GetString(element, "proxy_url")) ?? TrustedUrl(GetString(element, "url"))
+            : null;
+    }
+
+    private static string? TrustedUrl(string? url)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri)
+               && uri.Scheme == Uri.UriSchemeHttps
+               && IsTrustedMediaHost(uri.Host)
+            ? uri.AbsoluteUri
+            : null;
+    }
+
+    private static string? KindFromContentType(string? contentType)
+    {
+        if (contentType == null)
+        {
+            return null;
+        }
+
+        if (contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            return MessageMediaKinds.Image;
+        }
+
+        return contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ? MessageMediaKinds.Video : null;
+    }
+
+    private static string? KindFromPath(string path)
+    {
+        return Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".gif" or ".png" or ".jpg" or ".jpeg" or ".webp" => MessageMediaKinds.Image,
+            ".mp4" or ".webm" or ".mov" => MessageMediaKinds.Video,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// Trims Discord's notification text and drops the Unicode bidi isolates it wraps
+    /// names in (the title arrives as "⁨name⁩ (⁨group⁩)").
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The cleaned text, or null if nothing is left.</returns>
+    public static string? CleanText(string? text)
+    {
+        if (text == null)
+        {
+            return null;
+        }
+
+        var cleaned = new string(text.Where(c => c is not ('⁦' or '⁧' or '⁨' or '⁩')).ToArray()).Trim();
+        return cleaned.Length > 0 ? cleaned : null;
+    }
+
     /// <summary>
     /// Reads the channel from <c>GET_SELECTED_VOICE_CHANNEL</c> or <c>GET_CHANNEL</c>,
     /// which share a shape.
@@ -246,7 +509,24 @@ public static class RpcPayloads
 
     private static readonly HashSet<string> RedactedText = new(StringComparer.Ordinal) { "content", "body" };
 
-    private static readonly HashSet<string> RedactedLists = new(StringComparer.Ordinal) { "attachments", "embeds" };
+    // content_parsed repeats the message text (originalMatch), so it goes the same way.
+    private static readonly HashSet<string> RedactedLists = new(StringComparer.Ordinal) { "attachments", "embeds", "content_parsed" };
+
+    /// <summary>
+    /// For a redacted list, what each item is: an embed's or parsed fragment's <c>type</c>,
+    /// or an attachment's <c>content_type</c>. None is something a person wrote, and they
+    /// say how media arrived.
+    /// </summary>
+    private static string DescribeRedactedList(JsonElement list)
+    {
+        var kinds = list.EnumerateArray()
+            .Select(item => GetString(item, "type") ?? GetString(item, "content_type"))
+            .Where(kind => kind != null)
+            .ToList();
+        return kinds.Count == 0
+            ? $"<{list.GetArrayLength()} items>"
+            : $"<{list.GetArrayLength()} items: {string.Join(", ", kinds)}>";
+    }
 
     private static void WriteRedacted(Utf8JsonWriter writer, JsonElement element)
     {
@@ -257,18 +537,7 @@ public static class RpcPayloads
                 foreach (var property in element.EnumerateObject())
                 {
                     writer.WritePropertyName(property.Name);
-                    if (RedactedText.Contains(property.Name) && property.Value.ValueKind == JsonValueKind.String)
-                    {
-                        writer.WriteStringValue($"<{property.Value.GetString()!.Length} chars>");
-                    }
-                    else if (RedactedLists.Contains(property.Name) && property.Value.ValueKind == JsonValueKind.Array)
-                    {
-                        writer.WriteStringValue($"<{property.Value.GetArrayLength()} items>");
-                    }
-                    else
-                    {
-                        WriteRedacted(writer, property.Value);
-                    }
+                    WriteRedactedValue(writer, property);
                 }
 
                 writer.WriteEndObject();
@@ -287,6 +556,22 @@ public static class RpcPayloads
             default:
                 element.WriteTo(writer);
                 break;
+        }
+    }
+
+    private static void WriteRedactedValue(Utf8JsonWriter writer, JsonProperty property)
+    {
+        if (RedactedText.Contains(property.Name) && property.Value.ValueKind == JsonValueKind.String)
+        {
+            writer.WriteStringValue($"<{property.Value.GetString()!.Length} chars>");
+        }
+        else if (RedactedLists.Contains(property.Name) && property.Value.ValueKind == JsonValueKind.Array)
+        {
+            writer.WriteStringValue(DescribeRedactedList(property.Value));
+        }
+        else
+        {
+            WriteRedacted(writer, property.Value);
         }
     }
 
@@ -328,6 +613,13 @@ public static class RpcPayloads
         return element.TryGetProperty(property, out var raw)
                && raw.ValueKind == JsonValueKind.Number
                && raw.TryGetInt32(out value);
+    }
+
+    private static int? GetOptionalInt(JsonElement element, string property)
+    {
+        return element.ValueKind == JsonValueKind.Object && TryGetInt(element, property, out var value) && value > 0
+            ? value
+            : null;
     }
 
     private static bool TryGetDouble(JsonElement element, string property, out double value)

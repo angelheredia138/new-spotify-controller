@@ -136,11 +136,31 @@ touching the call.
 - If the audio service can't be identified, Ignore mutes every Discord session when
   you're not in a call, and nothing when you are.
 
+## Message toasts
+
+Every message Discord raises a desktop notification for (DMs, group DMs, and server
+messages your notification settings let through) shows on the kiosk as a toast beside
+the call box. A toast shows Discord's own title and text, plus the first image, GIF or
+video in the message. Images and GIFs play. Tenor and Giphy GIFs arrive as MP4s and loop
+silently, as they do in Discord. Spoilers stay blurred until tapped.
+
+- **Same limits as rings:** nothing arrives while the Discord window is focused or on
+  Do Not Disturb, because Discord shows no desktop notification then.
+- **Link previews may be missing.** The notification fires when the message is created.
+  Discord sometimes builds a link's preview a moment later, and the RPC has no event for
+  that. Attachments and media links on Discord, Tenor, Giphy or Imgur always show.
+- **Media only from trusted hosts:** Discord's CDN and media proxy, Tenor, Giphy and
+  Imgur. A message can't make the kiosk fetch from anywhere else.
+- **The text leaves the PC.** It travels over the TLS link and is held in memory on the
+  Pi, which keeps the last five. It is never logged. To stop forwarding, set
+  `"Discord": { "ForwardMessageNotifications": false }`.
+
 ## Diagnosing
 
 Set `"Discord": { "LogRawEvents": true }` in `appsettings.Local.json` and rerun the
-installer to log every RPC event Discord sends. Message text is redacted to its length.
-It's noisy, so turn it off afterwards.
+installer to log every RPC event Discord sends. Message text is redacted to its length,
+and attachments and embeds to their count and types (`<1 items: gifv>`). It's noisy, so
+turn it off afterwards.
 
 ## Operating
 
@@ -169,11 +189,13 @@ and duplicated in `backend/src/SpotifyController.Infrastructure/Discord/AgentPro
   - `response`: `{id, ok, error?: {code, message, rpcCode?, discordState?}, snapshot?}`
   - `snapshot`: always sent first on every connection. Carries `instanceId` and `seq`.
   - Events, each with a `seq`: `agentStatus`, `voiceSettings`, `connectionState`
-    (transitions only), `callState`, `speaking`, `incomingCall`, `incomingCallEnded` and
-    `ongoingCalls`.
+    (transitions only), `callState`, `speaking`, `incomingCall`, `incomingCallEnded`,
+    `ongoingCalls` and `notification`.
   - `incomingCall` carries `channelType` and `channelName` once the agent has read the
     channel. It's sent again with them, so a group ring can name the group.
   - `ongoingCalls` is always the full list of calls going on without the user.
+  - `notification` is one message. The state keeps the last five, most recent first, and
+    the snapshot carries them, so the kiosk can tell new messages from ones it has shown.
 
 The agent can watch several channels at once because Discord's `VOICE_STATE_*` and
 `SPEAKING_*` payloads include `channel_id`.

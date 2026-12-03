@@ -443,6 +443,7 @@ public class DiscordSessionService : BackgroundService
         var call = RpcPayloads.TryParseIncomingCall(evt.Data, Tracker.SelfUserId, Clock.GetUtcNow());
         if (call == null)
         {
+            HandleMessageNotification(evt);
             return;
         }
 
@@ -469,6 +470,30 @@ public class DiscordSessionService : BackgroundService
         // Subscribing first means nobody joining in between is missed.
         await SyncWatchesAsync(client, cancellationToken);
         await ReadOtherChannelAsync(client, call.ChannelId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Passes a message's desktop notification on to the Pi, which shows it as a toast.
+    /// Discord raises these only when it would show a desktop notification: not while
+    /// its window is focused, and not on Do Not Disturb.
+    /// </summary>
+    private void HandleMessageNotification(RpcEvent evt)
+    {
+        if (!Options.ForwardMessageNotifications
+            || RpcPayloads.TryParseMessageNotification(evt.Data, Tracker.SelfUserId, Clock.GetUtcNow()) is not { } message)
+        {
+            return;
+        }
+
+        if (Tracker.AddNotification(message))
+        {
+            // Never the text: the log stays free of what people wrote.
+            Logger.LogInformation(
+                "Message notification from {Author} on {Channel} ({MediaCount} media)",
+                message.Author.Username,
+                message.ChannelId,
+                message.Media.Count);
+        }
     }
 
     /// <summary>

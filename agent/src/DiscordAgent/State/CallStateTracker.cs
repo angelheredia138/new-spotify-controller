@@ -50,6 +50,9 @@ public class CallStateTracker
     /// </summary>
     private readonly List<OtherCallModel> OtherCalls = new();
 
+    /// <summary>Recent message notifications, most recent first.</summary>
+    private readonly List<MessageNotificationDto> Notifications = new();
+
     /// <summary>What the last <see cref="OngoingCallsEvent"/> said, so only changes are published.</summary>
     private string PublishedOngoing = string.Empty;
 
@@ -146,7 +149,33 @@ public class CallStateTracker
             return new SnapshotMessage(
                 InstanceId,
                 Seq,
-                new AgentStateDto(Status, VoiceSettings, ConnectionState, Call?.ToDto(), Incoming, OngoingLocked()));
+                new AgentStateDto(Status, VoiceSettings, ConnectionState, Call?.ToDto(), Incoming, OngoingLocked(), Notifications.ToList()));
+        }
+    }
+
+    /// <summary>
+    /// Adds a message notification to the front of the recent list. The list outlives a
+    /// Discord disconnect: these are things that happened, not state that may have changed.
+    /// </summary>
+    /// <param name="notification">The message.</param>
+    /// <returns>False if this message was already added.</returns>
+    public bool AddNotification(MessageNotificationDto notification)
+    {
+        lock (Gate)
+        {
+            if (Notifications.Any(n => n.MessageId == notification.MessageId))
+            {
+                return false;
+            }
+
+            Notifications.Insert(0, notification);
+            if (Notifications.Count > AgentProtocol.MaxNotifications)
+            {
+                Notifications.RemoveRange(AgentProtocol.MaxNotifications, Notifications.Count - AgentProtocol.MaxNotifications);
+            }
+
+            Sink.Publish(new NotificationEvent(++Seq, notification));
+            return true;
         }
     }
 

@@ -51,6 +51,12 @@ public class DiscordAppOptions
     /// what Discord does and doesn't report; off by default because it is noisy.
     /// </summary>
     public bool LogRawEvents { get; set; }
+
+    /// <summary>
+    /// Pass Discord's message notifications to the Pi, which shows them as toasts with
+    /// their images and GIFs. Off keeps message text from leaving the PC.
+    /// </summary>
+    public bool ForwardMessageNotifications { get; set; } = true;
 }
 
 /// <summary>

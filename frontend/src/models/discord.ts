@@ -91,6 +91,35 @@ export interface DiscordOngoingCall {
   participants: DiscordUser[];
 }
 
+/** One image or video in a message. */
+export interface DiscordMessageMedia {
+  /** "image" is still or animated (GIFs play); "video" plays muted and looping, which is how Discord sends Tenor and Giphy GIFs. */
+  kind: "image" | "video";
+  url: string;
+  /** A still to show while a video loads. */
+  posterUrl: string | null;
+  width: number | null;
+  height: number | null;
+  /** Shown blurred until tapped. */
+  isSpoiler: boolean;
+}
+
+/** A message Discord raised a desktop notification for. */
+export interface DiscordNotification {
+  /** The message ID: each is shown once. */
+  id: string;
+  channelId: string;
+  /** Null for DMs and groups. */
+  guildId: string | null;
+  author: DiscordUser;
+  /** Discord's notification title: the author, then the group or channel in brackets. */
+  title: string;
+  /** Discord's notification text. */
+  body: string;
+  media: DiscordMessageMedia[];
+  receivedAt: string;
+}
+
 /** Everything needed to render Discord call control. */
 export interface DiscordState {
   agent: DiscordAgentStatus;
@@ -105,6 +134,8 @@ export interface DiscordState {
   incomingCall: DiscordIncomingCall | null;
   /** Most recent first. */
   ongoingCalls: DiscordOngoingCall[];
+  /** The last few message notifications, most recent first. Missing from older backends. */
+  notifications?: DiscordNotification[];
 }
 
 /** A message on the /api/discord/events stream. */

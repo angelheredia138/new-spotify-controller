@@ -229,6 +229,44 @@ public class DiscordStateStoreTests
         Assert.False(subscription.Updates.TryRead(out _));
     }
 
+    private static MessageNotificationDto Message(string id, params MessageMediaDto[] media) =>
+        new(id, "200", null, Friend, "Friend (PI Test)", "hello", media, DateTimeOffset.UnixEpoch);
+
+    [Fact]
+    public void NotificationsJoinTheFrontAndAreCapped()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState() with { Notifications = new[] { Message("a") } }));
+
+        var gif = new MessageMediaDto("video", "https://media.discordapp.net/x.mp4", "https://media.discordapp.net/x.png", 498, 280, false);
+        store.Apply(new NotificationEvent(6, Message("b", gif)));
+
+        var state = store.GetState();
+        Assert.Equal(new[] { "b", "a" }, state.Notifications.Select(n => n.Id));
+        var media = Assert.Single(state.Notifications[0].Media);
+        Assert.Equal("video", media.Kind);
+        Assert.Equal("https://media.discordapp.net/x.png", media.PosterUrl);
+        Assert.Equal("Friend (PI Test)", state.Notifications[0].Title);
+        Assert.Equal(Friend.Id, state.Notifications[0].Author.Id);
+
+        for (var seq = 7; seq < 7 + AgentProtocol.MaxNotifications; seq++)
+        {
+            store.Apply(new NotificationEvent(seq, Message($"n{seq}")));
+        }
+
+        Assert.Equal(AgentProtocol.MaxNotifications, store.GetState().Notifications.Count);
+        Assert.Equal($"n{6 + AgentProtocol.MaxNotifications}", store.GetState().Notifications[0].Id);
+    }
+
+    [Fact]
+    public void AnOldAgentSendsNoNotifications()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
+
+        Assert.Empty(store.GetState().Notifications);
+    }
+
     [Theory]
     [InlineData("VOICE_CONNECTED", DiscordConnectionState.VoiceConnected)]
     [InlineData("AWAITING_ENDPOINT", DiscordConnectionState.AwaitingEndpoint)]

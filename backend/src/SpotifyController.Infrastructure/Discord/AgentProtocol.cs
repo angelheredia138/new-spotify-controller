@@ -52,6 +52,12 @@ public static class AgentProtocol
 
     /// <summary>Message type for <see cref="OngoingCallsEvent"/>.</summary>
     public const string OngoingCallsType = "ongoingCalls";
+
+    /// <summary>Message type for <see cref="NotificationEvent"/>.</summary>
+    public const string NotificationType = "notification";
+
+    /// <summary>How many recent message notifications the state keeps, most recent first.</summary>
+    public const int MaxNotifications = 5;
 }
 
 /// <summary>
@@ -263,6 +269,15 @@ public sealed record OngoingCallsEvent(long Seq, IReadOnlyList<OngoingCallDto> C
     : AgentEvent(AgentProtocol.OngoingCallsType, Seq);
 
 /// <summary>
+/// Discord showed a desktop notification for a message. It joins the front of the
+/// recent list, which keeps <see cref="AgentProtocol.MaxNotifications"/>.
+/// </summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Notification">The message.</param>
+public sealed record NotificationEvent(long Seq, MessageNotificationDto Notification)
+    : AgentEvent(AgentProtocol.NotificationType, Seq);
+
+/// <summary>
 /// The whole state the agent tracks.
 /// </summary>
 /// <param name="Status">Discord client status.</param>
@@ -271,13 +286,15 @@ public sealed record OngoingCallsEvent(long Seq, IReadOnlyList<OngoingCallDto> C
 /// <param name="Call">The current call; null if not in one.</param>
 /// <param name="IncomingCall">The ringing call; null if none.</param>
 /// <param name="OngoingCalls">Calls going on without the user; null from agents that predate it.</param>
+/// <param name="Notifications">Recent message notifications, most recent first; null from agents that predate it.</param>
 public sealed record AgentStateDto(
     AgentStatusDto Status,
     VoiceSettingsDto? VoiceSettings,
     string? ConnectionState,
     CallDto? Call,
     IncomingCallDto? IncomingCall,
-    IReadOnlyList<OngoingCallDto>? OngoingCalls = null);
+    IReadOnlyList<OngoingCallDto>? OngoingCalls = null,
+    IReadOnlyList<MessageNotificationDto>? Notifications = null);
 
 /// <summary>
 /// Discord client status.
@@ -365,3 +382,54 @@ public sealed record OngoingCallDto(
     int ChannelType,
     string? Name,
     IReadOnlyList<DiscordUserDto> Participants);
+
+/// <summary>
+/// A message Discord raised a desktop notification for: a DM, a group DM, or a server
+/// message the user's notification settings let through.
+/// </summary>
+/// <param name="MessageId">The message's snowflake ID; unique, so the kiosk shows each once.</param>
+/// <param name="ChannelId">Where it was posted.</param>
+/// <param name="GuildId">The server, or null for DMs and groups.</param>
+/// <param name="Author">Who wrote it.</param>
+/// <param name="Title">Discord's notification title: the author, then the group or channel in brackets.</param>
+/// <param name="Body">Discord's notification text, with mentions and emoji already rendered.</param>
+/// <param name="Media">Images, GIFs and videos from its attachments and embeds, in order.</param>
+/// <param name="ReceivedAt">When the agent saw it.</param>
+public sealed record MessageNotificationDto(
+    string MessageId,
+    string ChannelId,
+    string? GuildId,
+    DiscordUserDto Author,
+    string Title,
+    string Body,
+    IReadOnlyList<MessageMediaDto> Media,
+    DateTimeOffset ReceivedAt);
+
+/// <summary>
+/// The kinds of <see cref="MessageMediaDto"/>.
+/// </summary>
+public static class MessageMediaKinds
+{
+    /// <summary>A still or animated image (an animated GIF plays as an image).</summary>
+    public const string Image = "image";
+
+    /// <summary>A video, played muted and looping. Discord sends Tenor and Giphy GIFs as these.</summary>
+    public const string Video = "video";
+}
+
+/// <summary>
+/// One image or video in a message.
+/// </summary>
+/// <param name="Kind">One of <see cref="MessageMediaKinds"/>.</param>
+/// <param name="Url">Where to load it from. Always https, on Discord's own or a well-known GIF host.</param>
+/// <param name="PosterUrl">A still to show while a video loads; null if none.</param>
+/// <param name="Width">Its width in pixels, if known.</param>
+/// <param name="Height">Its height in pixels, if known.</param>
+/// <param name="IsSpoiler">Marked as a spoiler: shown blurred until tapped.</param>
+public sealed record MessageMediaDto(
+    string Kind,
+    string Url,
+    string? PosterUrl,
+    int? Width,
+    int? Height,
+    bool IsSpoiler);

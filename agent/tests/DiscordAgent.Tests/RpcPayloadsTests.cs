@@ -168,4 +168,158 @@ public class RpcPayloadsTests
         Assert.DoesNotContain("secret", json);
         Assert.DoesNotContain("hello", json);
     }
+
+    [Fact]
+    public void RedactedJsonDropsParsedContentAndNamesMediaTypes()
+    {
+        // content_parsed repeats the text in originalMatch (seen in the live log, 2026-11-27).
+        var json = RpcPayloads.ToRedactedJson(Parse("""
+        {
+          "message": {
+            "content": "uh oh",
+            "content_parsed": [ { "type": "text", "content": "uh oh", "originalMatch": { "0": "uh oh", "index": 0 } } ],
+            "attachments": [ { "content_type": "image/gif", "url": "https://cdn.discordapp.com/a.gif" } ],
+            "embeds": [ { "type": "gifv", "url": "https://tenor.com/view/x" } ]
+          }
+        }
+        """));
+
+        Assert.DoesNotContain("uh oh", json);
+        Assert.Contains("\"content_parsed\":\"<1 items: text>\"", json);
+        Assert.Contains("\"attachments\":\"<1 items: image/gif>\"", json);
+        Assert.Contains("\"embeds\":\"<1 items: gifv>\"", json);
+        Assert.DoesNotContain("cdn.discordapp.com", json);
+    }
+
+    // The shape of a group DM message notification captured live (2026-11-27), with the
+    // redacted text filled back in.
+    private const string MessageNotification = """
+    {
+      "channel_id": "1576063034764304554",
+      "message": {
+        "id": "1576071835152289904",
+        "channel_id": "1576063034764304554",
+        "guild_id": null,
+        "author": { "id": "1575978483165831318", "username": "testingforpibot", "global_name": "testingforpibot", "avatar": null },
+        "content": "test",
+        "attachments": [],
+        "embeds": [],
+        "type": 0,
+        "nick": "testingforpibot"
+      },
+      "icon_url": "https://discord.com/assets/320d5a40d309f942.png",
+      "title": "⁨testingforpibot⁩ (⁨PI Test⁩)",
+      "body": "test"
+    }
+    """;
+
+    [Fact]
+    public void AMessageNotificationKeepsDiscordsTitleAndBody()
+    {
+        var message = RpcPayloads.TryParseMessageNotification(Parse(MessageNotification), SelfId, Now);
+
+        Assert.NotNull(message);
+        Assert.Equal("1576071835152289904", message!.MessageId);
+        Assert.Equal("1576063034764304554", message.ChannelId);
+        Assert.Equal("testingforpibot (PI Test)", message.Title);
+        Assert.Equal("test", message.Body);
+        Assert.Empty(message.Media);
+        // The generic discord.com/assets icon is not used as an avatar.
+        Assert.StartsWith("https://cdn.discordapp.com/embed/avatars/", message.Author.AvatarUrl);
+    }
+
+    [Fact]
+    public void CallsAndTheUsersOwnMessagesAreNotMessageNotifications()
+    {
+        Assert.Null(RpcPayloads.TryParseMessageNotification(Parse(CallNotification), SelfId, Now));
+        Assert.Null(RpcPayloads.TryParseMessageNotification(Parse(MessageNotification), "1575978483165831318", Now));
+    }
+
+    [Fact]
+    public void AttachmentsBecomeMediaWithSpoilersMarked()
+    {
+        var media = RpcPayloads.ParseMedia(Parse("""
+        {
+          "attachments": [
+            { "filename": "cat.gif", "content_type": "image/gif", "width": 320, "height": 240,
+              "url": "https://cdn.discordapp.com/attachments/1/2/cat.gif?ex=1", "proxy_url": "https://media.discordapp.net/attachments/1/2/cat.gif?ex=1" },
+            { "filename": "SPOILER_clip.mp4", "content_type": "video/mp4", "url": "https://cdn.discordapp.com/attachments/1/3/SPOILER_clip.mp4" },
+            { "filename": "notes.txt", "content_type": "text/plain", "url": "https://cdn.discordapp.com/attachments/1/4/notes.txt" }
+          ]
+        }
+        """));
+
+        Assert.Equal(2, media.Count);
+        Assert.Equal("image", media[0].Kind);
+        Assert.Equal("https://media.discordapp.net/attachments/1/2/cat.gif?ex=1", media[0].Url);
+        Assert.Equal(320, media[0].Width);
+        Assert.False(media[0].IsSpoiler);
+        Assert.Equal("video", media[1].Kind);
+        Assert.True(media[1].IsSpoiler);
+    }
+
+    [Fact]
+    public void ATenorGifEmbedIsALoopingVideoWithItsStillAsPoster()
+    {
+        var media = RpcPayloads.ParseMedia(Parse("""
+        {
+          "content": "https://tenor.com/view/cat-gif-123",
+          "embeds": [ {
+            "type": "gifv",
+            "url": "https://tenor.com/view/cat-gif-123",
+            "thumbnail": { "url": "https://media.tenor.com/a/cat.png", "proxy_url": "https://images-ext-1.discordapp.net/external/x/cat.png", "width": 498, "height": 280 },
+            "video": { "url": "https://media.tenor.com/a/cat.mp4", "proxy_url": "https://images-ext-1.discordapp.net/external/y/cat.mp4", "width": 498, "height": 280 }
+          } ]
+        }
+        """));
+
+        var gif = Assert.Single(media);
+        Assert.Equal("video", gif.Kind);
+        Assert.Equal("https://images-ext-1.discordapp.net/external/y/cat.mp4", gif.Url);
+        Assert.Equal("https://images-ext-1.discordapp.net/external/x/cat.png", gif.PosterUrl);
+        Assert.Equal(280, gif.Height);
+    }
+
+    [Fact]
+    public void LinkEmbedsShowTheirPreviewImage()
+    {
+        var media = RpcPayloads.ParseMedia(Parse("""
+        {
+          "embeds": [
+            { "type": "image", "thumbnail": { "url": "https://example.com/p.jpg", "proxy_url": "https://images-ext-2.discordapp.net/external/z/p.jpg" } },
+            { "type": "article", "image": { "url": "https://example.com/hero.png" } },
+            { "type": "rich", "title": "No picture" }
+          ]
+        }
+        """));
+
+        // The article's image is on an untrusted host with no proxy: dropped.
+        var preview = Assert.Single(media);
+        Assert.Equal("image", preview.Kind);
+        Assert.Equal("https://images-ext-2.discordapp.net/external/z/p.jpg", preview.Url);
+    }
+
+    [Theory]
+    [InlineData("look https://media.tenor.com/abc/cat.gif", "image")]
+    [InlineData("<https://cdn.discordapp.com/attachments/1/2/clip.mp4?ex=1>", "video")]
+    [InlineData("https://example.com/cat.gif", null)]
+    [InlineData("http://media.tenor.com/abc/cat.gif", null)]
+    [InlineData("https://tenor.com/view/cat-gif-123", null)]
+    public void DirectMediaLinksInTheTextOnlyFromTrustedHosts(string content, string? kind)
+    {
+        var media = RpcPayloads.ParseMedia(Parse($$"""{ "content": {{JsonSerializer.Serialize(content)}} }"""));
+
+        Assert.Equal(kind, media.SingleOrDefault()?.Kind);
+    }
+
+    [Fact]
+    public void MediaIsCappedPerMessage()
+    {
+        var attachments = string.Join(",", Enumerable.Range(0, 6).Select(i =>
+            $$"""{ "filename": "{{i}}.png", "content_type": "image/png", "url": "https://cdn.discordapp.com/attachments/1/{{i}}/{{i}}.png" }"""));
+
+        var media = RpcPayloads.ParseMedia(Parse($$"""{ "attachments": [ {{attachments}} ] }"""));
+
+        Assert.Equal(RpcPayloads.MaxMediaPerMessage, media.Count);
+    }
 }

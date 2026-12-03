@@ -174,6 +174,39 @@ public class CallStateTrackerTests
         Assert.True(friend.Muted);
     }
 
+    private static MessageNotificationDto Message(string id) =>
+        new(id, ChannelId, null, Friend, "Friend", "hi", Array.Empty<MessageMediaDto>(), Now);
+
+    [Fact]
+    public void NotificationsAreKeptMostRecentFirstAndCapped()
+    {
+        var (tracker, sink) = Create();
+
+        for (var i = 1; i <= AgentProtocol.MaxNotifications + 2; i++)
+        {
+            Assert.True(tracker.AddNotification(Message(i.ToString())));
+        }
+
+        var kept = tracker.Snapshot().State.Notifications!;
+        Assert.Equal(AgentProtocol.MaxNotifications, kept.Count);
+        Assert.Equal("7", kept[0].MessageId);
+        Assert.Equal("3", kept[^1].MessageId);
+        Assert.Equal(AgentProtocol.MaxNotifications + 2, sink.Messages.OfType<NotificationEvent>().Count());
+    }
+
+    [Fact]
+    public void ARepeatedNotificationIsDroppedAndSurvivesADisconnect()
+    {
+        var (tracker, sink) = Create();
+
+        Assert.True(tracker.AddNotification(Message("1")));
+        Assert.False(tracker.AddNotification(Message("1")));
+        tracker.ResetForDisconnect(DiscordClientStates.NotRunning);
+
+        Assert.Single(sink.Messages.OfType<NotificationEvent>());
+        Assert.Single(tracker.Snapshot().State.Notifications!);
+    }
+
     private sealed class RecordingSink : IAgentEventSink
     {
         public List<AgentMessage> Messages { get; } = new();

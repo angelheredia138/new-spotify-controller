@@ -49,6 +49,12 @@ public class DiscordStateResponse
     /// how the kiosk offers a way back in. Most recent first.
     /// </summary>
     public List<DiscordOngoingCall> OngoingCalls { get; set; } = new();
+
+    /// <summary>
+    /// The last few messages Discord raised a desktop notification for, most recent first.
+    /// The kiosk shows each one it has not seen before as a toast.
+    /// </summary>
+    public List<DiscordNotification> Notifications { get; set; } = new();
 }
 
 /// <summary>
@@ -225,4 +231,87 @@ public class DiscordOngoingCall
     /// Who is in it, never including the user.
     /// </summary>
     public List<DiscordUser> Participants { get; set; } = new();
+}
+
+/// <summary>
+/// A message Discord raised a desktop notification for.
+/// </summary>
+public class DiscordNotification
+{
+    /// <summary>
+    /// The message's ID. Unique: the kiosk shows each message once.
+    /// </summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Where it was posted.
+    /// </summary>
+    public string ChannelId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The server, or null for DMs and groups.
+    /// </summary>
+    public string? GuildId { get; set; }
+
+    /// <summary>
+    /// Who wrote it.
+    /// </summary>
+    public DiscordUser Author { get; set; } = new();
+
+    /// <summary>
+    /// Discord's notification title: the author, then the group or channel in brackets.
+    /// </summary>
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Discord's notification text.
+    /// </summary>
+    public string Body { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Images, GIFs and videos from the message, in order.
+    /// </summary>
+    public List<DiscordMessageMedia> Media { get; set; } = new();
+
+    /// <summary>
+    /// When the agent saw it.
+    /// </summary>
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
+/// <summary>
+/// One image or video in a message.
+/// </summary>
+public class DiscordMessageMedia
+{
+    /// <summary>
+    /// <c>image</c> (still or animated) or <c>video</c> (played muted and looping, which is
+    /// how Discord sends Tenor and Giphy GIFs).
+    /// </summary>
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Where to load it from: https, on Discord's own or a well-known GIF host.
+    /// </summary>
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>
+    /// A still to show while a video loads, or null.
+    /// </summary>
+    public string? PosterUrl { get; set; }
+
+    /// <summary>
+    /// Width in pixels, if known.
+    /// </summary>
+    public int? Width { get; set; }
+
+    /// <summary>
+    /// Height in pixels, if known.
+    /// </summary>
+    public int? Height { get; set; }
+
+    /// <summary>
+    /// Marked as a spoiler: shown blurred until tapped.
+    /// </summary>
+    public bool IsSpoiler { get; set; }
 }
