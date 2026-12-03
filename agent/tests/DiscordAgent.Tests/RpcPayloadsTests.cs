@@ -251,7 +251,8 @@ public class RpcPayloadsTests
 
         Assert.Equal(2, media.Count);
         Assert.Equal("image", media[0].Kind);
-        Assert.Equal("https://media.discordapp.net/attachments/1/2/cat.gif?ex=1", media[0].Url);
+        // A GIF comes from the original file, so it surely animates.
+        Assert.Equal("https://cdn.discordapp.com/attachments/1/2/cat.gif?ex=1", media[0].Url);
         Assert.Equal(320, media[0].Width);
         Assert.False(media[0].IsSpoiler);
         Assert.Equal("video", media[1].Kind);
@@ -336,7 +337,8 @@ public class RpcPayloadsTests
         Assert.NotNull(message);
         Assert.Equal("1577866006687383582", message!.MessageId);
         Assert.Equal("Ooey", message.Title);
-        Assert.Equal("hey @Angel :pepega: in #channel", message.Body);
+        // Custom emoji stay as tokens; the kiosk draws them.
+        Assert.Equal("hey @Angel <:pepega:123> in #channel", message.Body);
         Assert.Equal("https://cdn.discordapp.com/avatars/668907344385540096/abc.png?size=128", message.Author.AvatarUrl);
     }
 
@@ -348,22 +350,87 @@ public class RpcPayloadsTests
         Assert.Equal("Ooey (PI Test)", message!.Title);
     }
 
-    [Fact]
-    public void AFileOnlyMessageSaysWhatWasUploaded()
+    [Theory]
+    [InlineData("image.png", "image/png", "")]
+    [InlineData("notes.txt", "text/plain", "Uploaded notes.txt")]
+    public void APictureOnlyMessageHasNoTextButOtherFilesSayWhatTheyAre(string filename, string contentType, string body)
     {
-        var message = RpcPayloads.TryParseCreatedMessage(Parse("""
+        var message = RpcPayloads.TryParseCreatedMessage(Parse($$"""
         {
           "channel_id": "1",
           "message": {
             "id": "2", "type": 0, "content": "",
             "author": { "id": "3", "username": "friend" },
-            "attachments": [ { "filename": "image.png", "content_type": "image/png", "url": "https://cdn.discordapp.com/attachments/1/2/image.png" } ]
+            "attachments": [ { "filename": "{{filename}}", "content_type": "{{contentType}}", "url": "https://cdn.discordapp.com/attachments/1/2/{{filename}}" } ]
           }
         }
         """), SelfId, null, Now);
 
-        Assert.Equal("Uploaded image.png", message!.Body);
-        Assert.Single(message.Media);
+        Assert.Equal(body, message!.Body);
+    }
+
+    [Fact]
+    public void APictureOnlyNotificationDropsDiscordsUploadedText()
+    {
+        var message = RpcPayloads.TryParseMessageNotification(Parse("""
+        {
+          "channel_id": "1",
+          "message": {
+            "id": "2", "type": 0, "content": "",
+            "author": { "id": "3", "username": "friend" },
+            "attachments": [ { "filename": "IMG_7370.jpg", "content_type": "image/jpeg", "width": 1080, "height": 1920,
+              "url": "https://cdn.discordapp.com/attachments/1/2/IMG_7370.jpg?ex=1", "proxy_url": "https://media.discordapp.net/attachments/1/2/IMG_7370.jpg?ex=1" } ]
+          },
+          "title": "friend",
+          "body": "Uploaded IMG_7370.jpg"
+        }
+        """), SelfId, Now);
+
+        Assert.Equal("", message!.Body);
+        // Scaled down through Discord's proxy: a phone photo at full size is too much for the Pi.
+        Assert.Equal("https://media.discordapp.net/attachments/1/2/IMG_7370.jpg?ex=1&width=360&height=640", message.Media[0].Url);
+        Assert.Equal(1080, message.Media[0].Width);
+    }
+
+    [Theory]
+    [InlineData("⁨testingforpibot⁩ (⁨PI Test⁩)", "PI Test")]
+    [InlineData("⁨testpibot2⁩ (⁨testpibot2, testingforpibot⁩)", "testpibot2, testingforpibot")]
+    [InlineData("testingforpibot", null)]
+    public void TheGroupLabelComesFromDiscordsTitle(string title, string? label)
+    {
+        Assert.Equal(label, RpcPayloads.ParseTitleLabel(Parse($$"""{ "title": "{{title}}" }""")));
+    }
+
+    [Fact]
+    public void AnUnnamedGroupIsLabelledByWhoWroteInIt()
+    {
+        // GET_CHANNEL as seen live (2026-12-02): a name, but no member list; recent messages.
+        const string Group = """
+        {
+          "id": "1", "name": "", "type": 3, "voice_states": [],
+          "messages": [
+            { "author": { "id": "282328198606487552", "username": "me" } },
+            { "author": { "id": "4", "username": "testpibot2" } },
+            { "author": { "id": "5", "username": "testingforpibot" } },
+            { "author": { "id": "4", "username": "testpibot2" } }
+          ]
+        }
+        """;
+
+        Assert.Equal("testpibot2, testingforpibot", RpcPayloads.ChannelLabel(Parse(Group), SelfId));
+        Assert.Equal("test", RpcPayloads.ChannelLabel(Parse("""{ "id": "1", "name": "test", "type": 3 }"""), SelfId));
+        Assert.Equal("Group chat", RpcPayloads.ChannelLabel(Parse("""{ "id": "1", "name": "", "type": 3 }"""), SelfId));
+        Assert.Null(RpcPayloads.ChannelLabel(Parse("""{ "id": "1", "name": "", "type": 1 }"""), SelfId));
+    }
+
+    [Theory]
+    [InlineData("https://media.discordapp.net/a/b.png", 4032, 3024, "https://media.discordapp.net/a/b.png?width=640&height=480")]
+    [InlineData("https://media.discordapp.net/a/b.png", 320, 240, "https://media.discordapp.net/a/b.png")]
+    [InlineData("https://media.discordapp.net/a/b.gif", 4032, 3024, "https://media.discordapp.net/a/b.gif")]
+    [InlineData("https://media.tenor.com/a/b.png", 4032, 3024, "https://media.tenor.com/a/b.png")]
+    public void OnlyLargePicturesOnDiscordsProxyAreScaled(string url, int width, int height, string expected)
+    {
+        Assert.Equal(expected, RpcPayloads.Scaled(url, width, height));
     }
 
     [Fact]

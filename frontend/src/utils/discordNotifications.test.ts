@@ -3,6 +3,7 @@ import type { DiscordNotification } from "../models/discord";
 import {
   MAX_TOASTS,
   MEDIA_TOAST_MS,
+  splitCustomEmoji,
   TOAST_MS,
   dismissToast,
   emptyToastFeed,
@@ -103,5 +104,21 @@ describe("toast content", () => {
     expect(toastText(message("a", { body: link, media: [gif] }))).toBe("");
     expect(toastText(message("a", { body: link }))).toBe(link);
     expect(toastText(message("a", { body: `look ${link}`, media: [gif] }))).toBe(`look ${link}`);
+  });
+});
+
+describe("splitCustomEmoji", () => {
+  it("draws custom emoji from Discord's CDN and keeps the text around them", () => {
+    expect(splitCustomEmoji("hi <:pepega:123> and <a:dance:456>!")).toEqual([
+      { text: "hi " },
+      { emoji: { name: "pepega", url: "https://cdn.discordapp.com/emojis/123.webp?size=48" } },
+      { text: " and " },
+      { emoji: { name: "dance", url: "https://cdn.discordapp.com/emojis/456.gif?size=48" } },
+      { text: "!" },
+    ]);
+  });
+
+  it("leaves plain text and Unicode emoji alone", () => {
+    expect(splitCustomEmoji("hello 😂")).toEqual([{ text: "hello 😂" }]);
   });
 });

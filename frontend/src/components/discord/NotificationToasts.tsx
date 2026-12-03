@@ -34,7 +34,7 @@ export function NotificationToasts({ notifications, isLive }: NotificationToasts
 
   return (
     // Clipped rather than spilling off a short screen; older toasts are compact anyway.
-    <div className="pointer-events-auto flex max-h-[calc(100dvh-2rem)] flex-col gap-2 overflow-hidden" aria-live="polite">
+    <div className="pointer-events-auto flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden" aria-live="polite">
       {feed.toasts.map((n, i) => (
         <MessageToast key={n.id} notification={n} isCompact={i > 0} onDismiss={dismiss} />
       ))}

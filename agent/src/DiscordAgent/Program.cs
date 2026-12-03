@@ -58,6 +58,13 @@ if (args.Contains("--authorize", StringComparer.OrdinalIgnoreCase))
     return await AuthorizeCommand.RunAsync(authorizeHost.Services, CancellationToken.None);
 }
 
+var channelFlag = Array.FindIndex(args, a => a.Equals("--channel", StringComparison.OrdinalIgnoreCase));
+if (channelFlag >= 0 && channelFlag + 1 < args.Length)
+{
+    using var channelHost = builder.Build();
+    return await ChannelCommand.RunAsync(channelHost.Services, args[channelFlag + 1], CancellationToken.None);
+}
+
 // One agent per Windows session. Two would race for Discord's 2-per-minute connection
 // budget and fight over the voice-settings lock.
 using var singleInstance = new Mutex(initiallyOwned: true, @"Local\DiscordAgent", out var isOnlyInstance);

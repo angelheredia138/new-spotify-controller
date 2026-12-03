@@ -70,6 +70,11 @@ if [[ "${kiosk_answer,,}" == "y" ]]; then
     cp "$KIOSK_FILE" "$AUTOSTART_DIR/spotify-kiosk.desktop"
     chown -R "$APP_USER:$APP_GROUP" "$USER_HOME/.config"
     echo "==> Kiosk autostart installed! Chromium will open on next login."
+
+    # Raspberry Pi OS ships no colour emoji font, so emoji in Discord message toasts
+    # (and track names) render as empty boxes without it.
+    echo "==> Installing the emoji font..."
+    apt-get install -y --no-install-recommends fonts-noto-color-emoji
 else
     echo "==> Skipped kiosk autostart."
 fi

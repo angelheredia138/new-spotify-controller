@@ -145,11 +145,13 @@ public static class RpcPayloads
             author = author with { AvatarUrl = icon };
         }
 
-        var body = CleanText(GetString(data, "body")) ?? CleanText(GetString(message, "content")) ?? string.Empty;
-        if (body.Length > MaxBodyLength)
-        {
-            body = body[..(MaxBodyLength - 1)] + "…";
-        }
+        var media = ParseMedia(message);
+
+        // A message that is only a picture: the picture says it, not "Uploaded image.png".
+        // Checked on the message's own text, since Discord's body is localized.
+        var body = media.Count > 0 && string.IsNullOrWhiteSpace(GetString(message, "content"))
+            ? string.Empty
+            : CleanText(GetString(data, "body")) ?? CleanText(GetString(message, "content")) ?? string.Empty;
 
         return new MessageNotificationDto(
             messageId,
@@ -157,10 +159,80 @@ public static class RpcPayloads
             GetString(message, "guild_id"),
             author,
             CleanText(GetString(data, "title")) ?? author.DisplayName,
-            body,
-            ParseMedia(message),
+            Truncate(body),
+            media,
             receivedAt);
     }
+
+    /// <summary>
+    /// The group or channel part of a notification's title. Discord titles a group
+    /// message "\u2068author\u2069 (\u2068label\u2069)", where the label is the group's
+    /// name, or for an unnamed group its members, the same text Discord's own sidebar
+    /// shows. A DM's title is just the author, so it has none.
+    /// </summary>
+    /// <param name="data">The <c>NOTIFICATION_CREATE</c> payload.</param>
+    /// <returns>The label, or null.</returns>
+    public static string? ParseTitleLabel(JsonElement data)
+    {
+        var title = GetString(data, "title");
+        if (title == null)
+        {
+            return null;
+        }
+
+        var match = TitleLabelPattern.Match(title);
+        return match.Success ? CleanText(match.Groups["label"].Value) : null;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex TitleLabelPattern =
+        new(@"^\u2068.*?\u2069 \(\u2068(?<label>.+)\u2069\)$",System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    /// <summary>
+    /// A label for a group from a <c>GET_CHANNEL</c> read, for when no notification has
+    /// named it: its name, or for an unnamed group the other people who wrote its recent
+    /// messages (Discord lists the members; <c>GET_CHANNEL</c> doesn't return them).
+    /// Null for DMs; "Group chat" when nothing better is known.
+    /// </summary>
+    /// <param name="channel">The <c>GET_CHANNEL</c> payload.</param>
+    /// <param name="selfUserId">The PC's own user ID, left out of the members.</param>
+    /// <returns>The label, or null for a DM.</returns>
+    public static string? ChannelLabel(JsonElement channel, string? selfUserId)
+    {
+        if (ParseSelectedChannel(channel) is not { } info || info.ChannelType == 1)
+        {
+            return null;
+        }
+
+        if (info.Name != null)
+        {
+            return info.Name;
+        }
+
+        if (info.ChannelType != 3)
+        {
+            return null;
+        }
+
+        var names = new List<string>();
+        if (channel.TryGetProperty("messages", out var messages) && messages.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var message in messages.EnumerateArray())
+            {
+                if (message.TryGetProperty("author", out var author)
+                    && ParseUser(author) is { } user
+                    && user.Id != selfUserId
+                    && !names.Contains(user.DisplayName))
+                {
+                    names.Add(user.DisplayName);
+                }
+            }
+        }
+
+        return names.Count > 0 ? string.Join(", ", names.Take(4)) : "Group chat";
+    }
+
+    private static string Truncate(string body) =>
+        body.Length > MaxBodyLength ? body[..(MaxBodyLength - 1)] + "…" : body;
 
     /// <summary>Discord's message types for an ordinary message and a reply.</summary>
     private static readonly HashSet<int> ChatMessageTypes = new() { 0, 19 };
@@ -202,25 +274,21 @@ public static class RpcPayloads
 
         var media = ParseMedia(message);
         var body = RenderContent(GetString(message, "content"), message) ?? string.Empty;
-        if (body.Length == 0 && FirstAttachmentName(message) is { } filename)
+        if (body.Length == 0 && media.Count == 0 && FirstAttachmentName(message) is { } filename)
         {
-            // What Discord's own notification says for a message that is only a file.
+            // A file that isn't a picture: say what it was, as Discord's notification does.
             body = $"Uploaded {filename}";
         }
 
-        if (body.Length > MaxBodyLength)
-        {
-            body = body[..(MaxBodyLength - 1)] + "…";
-        }
-
         var title = channelName is { Length: > 0 } ? $"{author.DisplayName} ({channelName})" : author.DisplayName;
-        return new MessageNotificationDto(messageId, channelId, GetString(message, "guild_id"), author, title, body, media, receivedAt);
+        return new MessageNotificationDto(messageId, channelId, GetString(message, "guild_id"), author, title, Truncate(body), media, receivedAt);
     }
 
     /// <summary>
     /// Makes a message's raw text readable: <c>&lt;@id&gt;</c> becomes <c>@name</c> (from
-    /// the message's <c>mentions</c>), channel and role mentions become <c>#channel</c>
-    /// and <c>@role</c>, and custom emoji become <c>:name:</c>.
+    /// the message's <c>mentions</c>), and channel and role mentions become <c>#channel</c>
+    /// and <c>@role</c>. Custom emoji stay as <c>&lt;:name:id&gt;</c>: the kiosk draws them
+    /// from Discord's CDN.
     /// </summary>
     /// <param name="content">The raw text.</param>
     /// <param name="message">The message, for its <c>mentions</c>.</param>
@@ -252,14 +320,11 @@ public static class RpcPayloads
             _ => match.Value
         });
 
-        return CleanText(EmojiPattern.Replace(text, match => $":{match.Groups["name"].Value}:"));
+        return CleanText(text);
     }
 
     private static readonly System.Text.RegularExpressions.Regex MentionPattern =
         new(@"<(?<kind>@!?|@&|#)(?<id>\d+)>", System.Text.RegularExpressions.RegexOptions.Compiled);
-
-    private static readonly System.Text.RegularExpressions.Regex EmojiPattern =
-        new(@"<a?:(?<name>\w+):\d+>", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     private static string? FirstAttachmentName(JsonElement message)
     {
@@ -340,15 +405,23 @@ public static class RpcPayloads
             return null;
         }
 
-        var url = TrustedUrl(GetString(attachment, "proxy_url")) ?? TrustedUrl(GetString(attachment, "url"));
-        if (url == null)
-        {
-            return null;
-        }
-
         var filename = GetString(attachment, "filename") ?? string.Empty;
-        var kind = KindFromContentType(GetString(attachment, "content_type")) ?? KindFromPath(filename);
-        if (kind == null)
+        var contentType = GetString(attachment, "content_type");
+        var kind = KindFromContentType(contentType) ?? KindFromPath(filename);
+        var width = GetOptionalInt(attachment, "width");
+        var height = GetOptionalInt(attachment, "height");
+        var proxied = TrustedUrl(GetString(attachment, "proxy_url"));
+        var original = TrustedUrl(GetString(attachment, "url"));
+
+        // An uploaded GIF comes from the original file, which certainly animates. Other
+        // pictures come scaled down through Discord's media proxy: a phone photo is
+        // 12 MP, and decoding a few of those at full size froze the Pi (2026-12-02).
+        var isGif = string.Equals(contentType, "image/gif", StringComparison.OrdinalIgnoreCase)
+                    || filename.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+        var url = kind == MessageMediaKinds.Image && !isGif
+            ? Scaled(proxied, width, height) ?? original
+            : isGif ? original ?? proxied : proxied ?? original;
+        if (kind == null || url == null)
         {
             return null;
         }
@@ -357,7 +430,7 @@ public static class RpcPayloads
         var spoiler = filename.StartsWith("SPOILER_", StringComparison.Ordinal)
                       || (TryGetInt(attachment, "flags", out var flags) && (flags & 8) != 0);
 
-        return new MessageMediaDto(kind, url, null, GetOptionalInt(attachment, "width"), GetOptionalInt(attachment, "height"), spoiler);
+        return new MessageMediaDto(kind, url, null, width, height, spoiler);
     }
 
     private static MessageMediaDto? ParseEmbed(JsonElement embed)
@@ -377,7 +450,7 @@ public static class RpcPayloads
             return new MessageMediaDto(
                 MessageMediaKinds.Video,
                 videoUrl,
-                MediaUrl(thumbnail),
+                Scaled(MediaUrl(thumbnail), GetOptionalInt(thumbnail, "width"), GetOptionalInt(thumbnail, "height")),
                 GetOptionalInt(video, "width"),
                 GetOptionalInt(video, "height"),
                 false);
@@ -387,7 +460,7 @@ public static class RpcPayloads
         // (YouTube, say) have a preview in image or thumbnail.
         foreach (var candidate in new[] { image, thumbnail })
         {
-            if (MediaUrl(candidate) is { } imageUrl)
+            if (Scaled(MediaUrl(candidate), GetOptionalInt(candidate, "width"), GetOptionalInt(candidate, "height")) is { } imageUrl)
             {
                 return new MessageMediaDto(
                     MessageMediaKinds.Image,
@@ -400,6 +473,37 @@ public static class RpcPayloads
         }
 
         return null;
+    }
+
+    /// <summary>The longest edge asked of Discord's media proxy; toasts are 300 px wide.</summary>
+    public const int MaxMediaEdge = 640;
+
+    /// <summary>
+    /// Asks Discord's media proxy for a picture no bigger than <see cref="MaxMediaEdge"/>,
+    /// as Discord's own client does with <c>width</c> and <c>height</c>. Other hosts, GIFs
+    /// (which might lose their animation), small pictures and ones of unknown size are
+    /// left as they are.
+    /// </summary>
+    /// <param name="url">The picture's URL, or null.</param>
+    /// <param name="width">Its width, if known.</param>
+    /// <param name="height">Its height, if known.</param>
+    /// <returns>The URL to load, or null if <paramref name="url"/> was.</returns>
+    public static string? Scaled(string? url, int? width, int? height)
+    {
+        if (url == null
+            || width is not { } w || height is not { } h
+            || Math.Max(w, h) <= MaxMediaEdge
+            || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || !(uri.Host == "media.discordapp.net" || uri.Host.EndsWith(".discordapp.net", StringComparison.OrdinalIgnoreCase))
+            || uri.AbsolutePath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+        {
+            return url;
+        }
+
+        var scale = (double)MaxMediaEdge / Math.Max(w, h);
+        var size = $"width={Math.Max(1, (int)Math.Round(w * scale))}&height={Math.Max(1, (int)Math.Round(h * scale))}";
+        var query = uri.Query.TrimStart('?');
+        return new UriBuilder(uri) { Query = query.Length == 0 ? size : $"{query.TrimEnd('&')}&{size}" }.Uri.AbsoluteUri;
     }
 
     private static MessageMediaDto? ParseMediaLink(string link)

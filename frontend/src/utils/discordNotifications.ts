@@ -4,10 +4,13 @@ import type { DiscordNotification } from "../models/discord";
 export const MAX_TOASTS = 3;
 
 /** How long a text-only toast stays up. */
-export const TOAST_MS = 8_000;
+export const TOAST_MS = 4_000;
 
 /** How long a toast with an image, GIF or video stays up: there is more to look at. */
-export const MEDIA_TOAST_MS = 12_000;
+export const MEDIA_TOAST_MS = 6_000;
+
+/** How long a toast takes to fade and fold away. Matches `.toast-leave` in index.css. */
+export const TOAST_LEAVE_MS = 300;
 
 /** How many message IDs to remember as already shown. Far more than the backend keeps. */
 const MAX_SEEN = 100;
@@ -85,4 +88,30 @@ export function toastText(notification: DiscordNotification): string {
   const body = notification.body.trim();
   const isBareLink = /^<?https?:\/\/\S+>?$/.test(body);
   return isBareLink && notification.media.length > 0 ? "" : body;
+}
+
+/** A run of text, or one of Discord's custom emoji. */
+export type ToastTextPart = { text: string } | { emoji: { name: string; url: string } };
+
+const CUSTOM_EMOJI = /<(a?):(\w+):(\d+)>/g;
+
+/**
+ * Splits text around Discord's custom emoji (`<:name:id>`, `<a:name:id>` when animated),
+ * which the kiosk draws from Discord's CDN the way Discord does.
+ */
+export function splitCustomEmoji(text: string): ToastTextPart[] {
+  const parts: ToastTextPart[] = [];
+  let last = 0;
+  for (const match of text.matchAll(CUSTOM_EMOJI)) {
+    const [token, animated, name, id] = match;
+    if (match.index > last) {
+      parts.push({ text: text.slice(last, match.index) });
+    }
+    parts.push({ emoji: { name, url: `https://cdn.discordapp.com/emojis/${id}.${animated ? "gif" : "webp"}?size=48` } });
+    last = match.index + token.length;
+  }
+  if (last < text.length) {
+    parts.push({ text: text.slice(last) });
+  }
+  return parts;
 }

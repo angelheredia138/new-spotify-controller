@@ -68,8 +68,15 @@ public class DiscordSessionService : BackgroundService
     /// </summary>
     private readonly HashSet<string> MessageRefusedChannels = new(StringComparer.Ordinal);
 
-    /// <summary>Group and channel names read for message titles, per connection. Null for DMs.</summary>
-    private readonly Dictionary<string, string?> ChannelNames = new(StringComparer.Ordinal);
+    /// <summary>
+    /// What message titles call each channel, per connection: the label from Discord's own
+    /// notification title when one has arrived, else one read with <c>GET_CHANNEL</c>.
+    /// Null for DMs. A rename drops the entry.
+    /// </summary>
+    private readonly Dictionary<string, string?> ChannelLabels = new(StringComparer.Ordinal);
+
+    /// <summary>Discord's message type for a group being renamed.</summary>
+    private const int ChannelNameChangeType = 4;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DiscordSessionService"/> class.
@@ -236,7 +243,7 @@ public class DiscordSessionService : BackgroundService
         {
             ReadyClientValue = null;
             Subscriptions.Clear();
-            ChannelNames.Clear();
+            ChannelLabels.Clear();
             MessageRefusedChannels.Clear();
             MessageEventsRefused = false;
             Silencer.Restore("the Discord connection ended");
@@ -520,6 +527,13 @@ public class DiscordSessionService : BackgroundService
                 message.Media.Count);
         }
 
+        // Discord's own label for the group (its name, or its members when unnamed) is the
+        // best title for its messages that arrive without a notification.
+        if (message.GuildId == null && RpcPayloads.ParseTitleLabel(evt.Data) is { } label)
+        {
+            ChannelLabels[message.ChannelId] = label;
+        }
+
         if (message.GuildId == null && KnownChannels.Remember(message.ChannelId))
         {
             await SyncWatchesAsync(client, cancellationToken);
@@ -537,7 +551,18 @@ public class DiscordSessionService : BackgroundService
             return;
         }
 
-        var name = await ChannelNameAsync(client, channelId, cancellationToken);
+        if (evt.Data.TryGetProperty("message", out var raw)
+            && raw.ValueKind == System.Text.Json.JsonValueKind.Object
+            && raw.TryGetProperty("type", out var type)
+            && type.TryGetInt32(out var messageType)
+            && messageType == ChannelNameChangeType)
+        {
+            // Renamed: read the label afresh next time.
+            ChannelLabels.Remove(channelId);
+            return;
+        }
+
+        var name = await ChannelLabelAsync(client, channelId, cancellationToken);
         if (RpcPayloads.TryParseCreatedMessage(evt.Data, Tracker.SelfUserId, name, Clock.GetUtcNow()) is not { } message)
         {
             return;
@@ -555,32 +580,30 @@ public class DiscordSessionService : BackgroundService
     }
 
     /// <summary>
-    /// A group's or server channel's name for a message title, read once per connection.
-    /// Null for DMs, unnamed groups, and channels Discord won't read.
+    /// What a message title calls a channel: see <see cref="ChannelLabels"/>. Null for
+    /// DMs and channels Discord won't read.
     /// </summary>
-    private async Task<string?> ChannelNameAsync(DiscordRpcClient client, string channelId, CancellationToken cancellationToken)
+    private async Task<string?> ChannelLabelAsync(DiscordRpcClient client, string channelId, CancellationToken cancellationToken)
     {
-        if (ChannelNames.TryGetValue(channelId, out var cached))
+        if (ChannelLabels.TryGetValue(channelId, out var cached))
         {
             return cached;
         }
 
-        string? name = null;
+        string? label = null;
         try
         {
             var data = await client.SendCommandAsync(RpcCommands.GetChannel, new { ChannelId = channelId }, cancellationToken);
-            if (RpcPayloads.ParseSelectedChannel(data) is { ChannelType: not 1 } channel)
-            {
-                name = channel.Name;
-            }
+            LogRaw(RpcCommands.GetChannel, data);
+            label = RpcPayloads.ChannelLabel(data, Tracker.SelfUserId);
         }
         catch (DiscordRpcException ex)
         {
-            Logger.LogDebug("Discord refused to read channel {Channel}: {Message}", channelId, ex.Message);
+            Logger.LogInformation("Discord refused to read channel {Channel}: {Message}", channelId, ex.Message);
         }
 
-        ChannelNames[channelId] = name;
-        return name;
+        ChannelLabels[channelId] = label;
+        return label;
     }
 
     /// <summary>

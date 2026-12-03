@@ -157,6 +157,15 @@ silently, as they do in Discord. Spoilers stay blurred until tapped.
   with `4005 Invalid channel id`.
 - **Do Not Disturb** suppresses notifications. Messages in watched chats still come
   through.
+- **Group chats are always named.** The title uses Discord's own label for the group,
+  taken from its notifications: the name, or the members for an unnamed group. Before
+  any notification has arrived, the agent reads the group's name, or for an unnamed
+  group lists who wrote its recent messages. A rename resets it.
+- **A picture-only message shows just the picture**, without "Uploaded image.png".
+  Pictures come scaled to 640 px through Discord's media proxy, because full-size phone
+  photos froze the Pi. Uploaded GIFs come from the original file so they animate.
+  Custom emoji are drawn from Discord's CDN. Unicode emoji need the
+  `fonts-noto-color-emoji` package on the Pi, which `setup-pi.sh` installs.
 - **Link previews may be missing.** The notification fires when the message is created.
   Discord sometimes builds a link's preview a moment later, and the RPC has no event for
   that. Attachments and media links on Discord, Tenor, Giphy or Imgur always show.
@@ -172,6 +181,10 @@ Set `"Discord": { "LogRawEvents": true }` in `appsettings.Local.json` and rerun 
 installer to log every RPC event Discord sends. Message text is redacted to its length,
 and attachments and embeds to their count and types (`<1 items: gifv>`). It's noisy, so
 turn it off afterwards.
+
+To see what Discord reports about one channel, run
+`DiscordAgent.exe --channel <channel id>` from `%LOCALAPPDATA%\DiscordAgent\bin`. It prints
+`GET_CHANNEL`, redacted the same way.
 
 ## Operating
 

@@ -43,6 +43,9 @@ $LocalConfig = Join-Path $ProjectDir 'appsettings.Local.json'
 function Stop-Agent {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     Get-Process -Name DiscordAgent -ErrorAction SilentlyContinue | Stop-Process -Force
+    # The exe stays locked until the process has fully exited; publishing over it before
+    # then fails with "being used by another process".
+    Get-Process -Name DiscordAgent -ErrorAction SilentlyContinue | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
 }
 
 if ($Uninstall) {
@@ -62,9 +65,18 @@ Write-Host '==> Stopping any running agent'
 Stop-Agent
 
 Write-Host "==> Publishing to $BinDir"
-dotnet publish $ProjectDir -c Release -r win-x64 --self-contained true `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-    -o $BinDir --nologo -v quiet
+# Retried: right after the agent exits, its exe can stay locked for a few seconds
+# (an antivirus scan, seen 2026-12-02), and the publish fails to overwrite it.
+for ($attempt = 1; $attempt -le 3; $attempt++) {
+    dotnet publish $ProjectDir -c Release -r win-x64 --self-contained true `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -o $BinDir --nologo -v quiet
+    if ($LASTEXITCODE -eq 0) { break }
+    if ($attempt -lt 3) {
+        Write-Host "==> Publish failed (the exe may still be locked); retrying in 5 s"
+        Start-Sleep -Seconds 5
+    }
+}
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
 Copy-Item $LocalConfig (Join-Path $BinDir 'appsettings.Local.json') -Force

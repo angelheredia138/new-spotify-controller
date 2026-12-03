@@ -96,6 +96,28 @@
   }
 }
 
+/* Leaving: fades and slides back toward the call box while its height folds to zero,
+   so the toasts below glide up. 300 ms, matching TOAST_LEAVE_MS. */
+.toast-shell {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 220ms ease-out,
+    transform 300ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.toast-shell > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.toast-leave {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateX(-16px);
+}
+
 /* The countdown bar; its duration is set inline to match the toast's. */
 .toast-countdown {
   transform-origin: left;
@@ -116,5 +138,9 @@
 @media (prefers-reduced-motion: reduce) {
   .toast-in {
     animation: none;
+  }
+
+  .toast-shell {
+    transition: opacity 220ms ease-out;
   }
 }
