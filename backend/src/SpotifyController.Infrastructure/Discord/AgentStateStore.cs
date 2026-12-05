@@ -62,15 +62,22 @@ public class AgentStateStore : IDiscordStateStream, IPcStateStream
     private DateTimeOffset? LastSeenAt;
     private byte[]? Artwork;
     private string? ArtworkVersion;
+    private DateTimeOffset? WakeSentAt;
+    private readonly PcOptions PcSettings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AgentStateStore"/> class.
     /// </summary>
     /// <param name="options">The Discord agent options.</param>
     /// <param name="timeProvider">The time provider; defaults to the system clock.</param>
-    public AgentStateStore(IOptions<DiscordAgentOptions> options, TimeProvider? timeProvider = null)
+    /// <param name="pcOptions">The PC's power settings; none means "Turn on PC" is off.</param>
+    public AgentStateStore(
+        IOptions<DiscordAgentOptions> options,
+        TimeProvider? timeProvider = null,
+        IOptions<PcOptions>? pcOptions = null)
     {
         Clock = timeProvider ?? TimeProvider.System;
+        PcSettings = pcOptions?.Value ?? new PcOptions();
         Link = options.Value.Enabled ? DiscordAgentLinkState.Offline : DiscordAgentLinkState.Disabled;
     }
 
@@ -109,6 +116,19 @@ public class AgentStateStore : IDiscordStateStream, IPcStateStream
         lock (Gate)
         {
             return BuildPcLocked();
+        }
+    }
+
+    /// <summary>
+    /// Records that a wake packet went out: the PC view says "Waking…" until the agent
+    /// connects or the wait runs out.
+    /// </summary>
+    public void MarkWakeSent()
+    {
+        lock (Gate)
+        {
+            WakeSentAt = Clock.GetUtcNow();
+            PublishLocked(discord: false, pc: true);
         }
     }
 
@@ -165,7 +185,7 @@ public class AgentStateStore : IDiscordStateStream, IPcStateStream
                     LastSeq = evt.Seq;
                     State = Fold(State, evt);
 
-                    var isPc = evt is AudioStateEvent or MediaStateEvent;
+                    var isPc = evt is AudioStateEvent or MediaStateEvent or DisplayStateEvent;
                     if (evt is MediaStateEvent media)
                     {
                         UpdateArtworkLocked(media.Media);
@@ -197,6 +217,12 @@ public class AgentStateStore : IDiscordStateStream, IPcStateStream
 
             // A new connection must deliver a snapshot before its state counts as live.
             Synced = false;
+
+            // The PC is up: whatever woke it, it isn't waking any more.
+            if (link == DiscordAgentLinkState.Connected)
+            {
+                WakeSentAt = null;
+            }
 
             if (link != DiscordAgentLinkState.Connected && State != null)
             {
@@ -317,10 +343,27 @@ public class AgentStateStore : IDiscordStateStream, IPcStateStream
         var audio = State?.Pc?.Audio;
         var media = live ? State?.Pc?.Media : null;
 
+        var display = State?.Pc?.Display;
+        var waking = WakeSentAt != null
+                     && Clock.GetUtcNow() - WakeSentAt < TimeSpan.FromSeconds(PcSettings.WakeTimeoutSeconds)
+            ? WakeSentAt
+            : null;
+
         return new PcStateResponse
         {
             Agent = new PcAgentStatus { Link = Link, LastSeenAt = LastSeenAt },
             IsStale = !live,
+            Power = new PcPower
+            {
+                CanWake = Pc.WakeOnLan.ParseMac(PcSettings.MacAddress) != null,
+                WakeSentAt = waking
+            },
+            Display = display == null ? null : new PcDisplay
+            {
+                SecondName = display.SecondName,
+                IsConnected = display.IsConnected,
+                IsActive = display.IsActive
+            },
             Audio = audio == null ? null : new PcAudio
             {
                 Outputs = audio.Outputs.Select(o => new PcAudioOutput
@@ -372,6 +415,7 @@ public class AgentStateStore : IDiscordStateStream, IPcStateStream
             OngoingCallsEvent ongoing => state with { OngoingCalls = ongoing.Calls },
             AudioStateEvent audio => state with { Pc = (state.Pc ?? new PcStateDto(null, null)) with { Audio = audio.Audio } },
             MediaStateEvent media => state with { Pc = (state.Pc ?? new PcStateDto(null, null)) with { Media = media.Media } },
+            DisplayStateEvent display => state with { Pc = (state.Pc ?? new PcStateDto(null, null)) with { Display = display.Display } },
             NotificationEvent notification => state with
             {
                 Notifications = new[] { notification.Notification }

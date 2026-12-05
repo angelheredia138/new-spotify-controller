@@ -62,6 +62,20 @@ public class PcStateTrackerTests
     }
 
     [Fact]
+    public void DisplayChangesArePublishedOnce()
+    {
+        var sink = new RecordingSink();
+        var tracker = new PcStateTracker(sink, new AgentSequence());
+
+        Assert.True(tracker.SetDisplay(new DisplayStateDto("24G1WG4", true, true)));
+        Assert.False(tracker.SetDisplay(new DisplayStateDto("24G1WG4", true, true)));
+        Assert.True(tracker.SetDisplay(new DisplayStateDto("24G1WG4", true, false)));
+
+        Assert.False(Assert.IsType<DisplayStateEvent>(sink.Messages[^1]).Display!.IsActive);
+        Assert.False(tracker.Current().Display!.IsActive);
+    }
+
+    [Fact]
     public void TheSnapshotCarriesBothHalvesAtTheLatestSeq()
     {
         var sink = new RecordingSink();
@@ -263,14 +277,18 @@ public class PcCommandHandlerTests
 {
     private readonly FakeAudio Audio = new();
     private readonly FakeMedia Media = new();
+    private readonly FakePower Power = new();
+    private readonly FakeDisplay Display = new();
 
-    private PcCommandHandler Handler => new(Audio, Media, NullLogger<PcCommandHandler>.Instance);
+    private PcCommandHandler Handler => new(Audio, Media, Power, Display, NullLogger<PcCommandHandler>.Instance);
 
     [Fact]
     public void OnlyAudioAndMediaCommandsAreHandledHere()
     {
         Assert.True(PcCommandHandler.Handles(AgentCommandNames.AudioSetVolume));
         Assert.True(PcCommandHandler.Handles(AgentCommandNames.MediaNext));
+        Assert.True(PcCommandHandler.Handles(AgentCommandNames.PowerShutdown));
+        Assert.True(PcCommandHandler.Handles(AgentCommandNames.DisplaySetMode));
         Assert.False(PcCommandHandler.Handles(AgentCommandNames.SetSelfMute));
         Assert.False(PcCommandHandler.Handles("audio"));
     }
@@ -353,6 +371,50 @@ public class PcCommandHandlerTests
     }
 
     [Fact]
+    public async Task PowerCommandsReachWindows()
+    {
+        await Handler.HandleAsync(new AgentCommand("c1", AgentCommandNames.PowerLock));
+        await Handler.HandleAsync(new AgentCommand("c2", AgentCommandNames.PowerRestart));
+        var response = await Handler.HandleAsync(new AgentCommand("c3", AgentCommandNames.PowerShutdown));
+
+        Assert.True(response.Ok);
+        Assert.Equal(new[] { "lock", "restart", "shutdown" }, Power.Calls);
+    }
+
+    [Theory]
+    [InlineData(DisplayModes.MainOnly)]
+    [InlineData(DisplayModes.Both)]
+    public async Task DisplayModesReachTheDisplay(string mode)
+    {
+        var response = await Handler.HandleAsync(new AgentCommand("c1", AgentCommandNames.DisplaySetMode, Mode: mode));
+
+        Assert.True(response.Ok);
+        Assert.Equal(mode, Display.Mode);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("mirror")]
+    public async Task AnUnknownDisplayModeIsABadRequest(string? mode)
+    {
+        var response = await Handler.HandleAsync(new AgentCommand("c1", AgentCommandNames.DisplaySetMode, Mode: mode));
+
+        Assert.Equal(AgentErrorCodes.BadRequest, response.Error!.Code);
+        Assert.Null(Display.Mode);
+    }
+
+    [Fact]
+    public async Task AWindowsDisplayFailureIsDisplayUnavailable()
+    {
+        Display.Refuse = new System.ComponentModel.Win32Exception(87);
+
+        var response = await Handler.HandleAsync(new AgentCommand("c1", AgentCommandNames.DisplaySetMode, Mode: DisplayModes.MainOnly));
+
+        Assert.Equal(AgentErrorCodes.DisplayUnavailable, response.Error!.Code);
+    }
+
+    [Fact]
     public async Task NothingPlayingIsMediaUnavailable()
     {
         Media.Refuse = new PcControlException(AgentErrorCodes.MediaUnavailable, "Nothing is playing on the PC.");
@@ -399,6 +461,34 @@ public class PcCommandHandlerTests
         }
     }
 
+    private sealed class FakePower : IPowerControl
+    {
+        public List<string> Calls { get; } = new();
+
+        public void Lock() => Calls.Add("lock");
+
+        public void Restart() => Calls.Add("restart");
+
+        public void ShutDown() => Calls.Add("shutdown");
+    }
+
+    private sealed class FakeDisplay : IDisplayControl
+    {
+        public string? Mode { get; private set; }
+
+        public Exception? Refuse { get; set; }
+
+        public void SetMode(string mode)
+        {
+            if (Refuse != null)
+            {
+                throw Refuse;
+            }
+
+            Mode = mode;
+        }
+    }
+
     private sealed class FakeMedia : IMediaControl
     {
         public List<string> Calls { get; } = new();
@@ -421,5 +511,23 @@ public class PcCommandHandlerTests
             Calls.Add(call);
             return Task.CompletedTask;
         }
+    }
+}
+
+/// <summary>
+/// Which monitor is the second one.
+/// </summary>
+public class DisplayServiceTests
+{
+    [Theory]
+    [InlineData("24G1WG4", "24G1WG4", true)]
+    [InlineData("24G1WG4", "24g1", true)]
+    [InlineData("XV240Y X1", "24G1WG4", false)]
+    [InlineData("24G1WG4", "", false)]
+    [InlineData("24G1WG4", "  ", false)]
+    [InlineData(null, "24G1WG4", false)]
+    public void TheSecondMonitorIsMatchedByName(string? name, string configured, bool isSecond)
+    {
+        Assert.Equal(isSecond, DisplayService.IsSecond(name, configured));
     }
 }

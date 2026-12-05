@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SpotifyController.Core.Configuration;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Infrastructure.Discord;
+using SpotifyController.Infrastructure.Pc;
 using SpotifyController.Infrastructure.Phone;
 using SpotifyController.Infrastructure.Services;
 using SpotifyController.Infrastructure.Session;
@@ -102,6 +103,10 @@ public static class DependencyInjection
         services.AddSingleton<IDiscordService, DiscordService>();
 
         // The PC itself (audio, media) rides the same agent link and store.
+        services.AddOptions<PcOptions>()
+            .Bind(configuration.GetSection(PcOptions.SectionName));
+        services.AddSingleton<IWakeOnLan, WakeOnLan>();
+        services.AddSingleton<IHubPower, HubPower>();
         services.AddSingleton<IPcStateStream>(provider => provider.GetRequiredService<AgentStateStore>());
         services.AddSingleton<IPcService, PcService>();
 

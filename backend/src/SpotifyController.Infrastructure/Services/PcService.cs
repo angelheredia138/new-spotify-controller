@@ -1,9 +1,11 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SpotifyController.Core.Configuration;
 using SpotifyController.Core.Exceptions;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
 using SpotifyController.Infrastructure.Discord;
+using SpotifyController.Infrastructure.Pc;
 
 namespace SpotifyController.Infrastructure.Services;
 
@@ -17,6 +19,10 @@ public class PcService : IPcService
     private readonly AgentStateStore Store;
     private readonly IAgentCommandSender Agent;
     private readonly DiscordAgentOptions Options;
+    private readonly PcOptions PcSettings;
+    private readonly IWakeOnLan WakeOnLan;
+    private readonly IHubPower HubPower;
+    private readonly ILogger<PcService> Logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PcService"/> class.
@@ -24,11 +30,26 @@ public class PcService : IPcService
     /// <param name="store">The state store.</param>
     /// <param name="agent">The agent command sender.</param>
     /// <param name="options">The agent link options.</param>
-    public PcService(AgentStateStore store, IAgentCommandSender agent, IOptions<DiscordAgentOptions> options)
+    /// <param name="pcOptions">The PC's power settings.</param>
+    /// <param name="wakeOnLan">Sends wake packets.</param>
+    /// <param name="hubPower">Powers the Pi off, for Goodnight.</param>
+    /// <param name="logger">The logger instance.</param>
+    public PcService(
+        AgentStateStore store,
+        IAgentCommandSender agent,
+        IOptions<DiscordAgentOptions> options,
+        IOptions<PcOptions> pcOptions,
+        IWakeOnLan wakeOnLan,
+        IHubPower hubPower,
+        ILogger<PcService> logger)
     {
         Store = store;
         Agent = agent;
         Options = options.Value;
+        PcSettings = pcOptions.Value;
+        WakeOnLan = wakeOnLan;
+        HubPower = hubPower;
+        Logger = logger;
     }
 
     /// <summary>
@@ -51,6 +72,7 @@ public class PcService : IPcService
             AgentErrorCodes.AudioUnavailable => new PcCommandException(PcFailureKind.AudioUnavailable, error.Message),
             AgentErrorCodes.MediaUnavailable => new PcCommandException(PcFailureKind.MediaUnavailable, error.Message),
             AgentErrorCodes.NotFound => new PcCommandException(PcFailureKind.NotFound, error.Message),
+            AgentErrorCodes.DisplayUnavailable => new PcCommandException(PcFailureKind.DisplayUnavailable, error.Message),
             AgentErrorCodes.Timeout => new PcCommandException(PcFailureKind.Timeout, "The PC did not answer in time."),
             null => new PcCommandException(PcFailureKind.AgentError, "The PC reported an unspecified failure."),
             _ => new PcCommandException(PcFailureKind.AgentError, error.Message)
@@ -123,6 +145,71 @@ public class PcService : IPcService
     /// <inheritdoc />
     public Task PreviousAsync(CancellationToken cancellationToken) =>
         ExecuteAsync(new AgentCommand(string.Empty, AgentCommandNames.MediaPrevious), cancellationToken);
+
+    /// <inheritdoc />
+    public async Task WakeAsync(CancellationToken cancellationToken)
+    {
+        var mac = Pc.WakeOnLan.ParseMac(PcSettings.MacAddress)
+                  ?? throw new PcCommandException(PcFailureKind.WakeNotConfigured, "Turn on PC isn't set up on the Pi.");
+
+        if (Store.LinkState == DiscordAgentLinkState.Connected)
+        {
+            return; // Already on.
+        }
+
+        await WakeOnLan.SendAsync(mac, cancellationToken);
+        Store.MarkWakeSent();
+    }
+
+    /// <inheritdoc />
+    public Task LockAsync(CancellationToken cancellationToken) =>
+        ExecuteAsync(new AgentCommand(string.Empty, AgentCommandNames.PowerLock), cancellationToken);
+
+    /// <inheritdoc />
+    public Task RestartAsync(CancellationToken cancellationToken) =>
+        ExecuteAsync(new AgentCommand(string.Empty, AgentCommandNames.PowerRestart), cancellationToken);
+
+    /// <inheritdoc />
+    public Task ShutDownAsync(CancellationToken cancellationToken) =>
+        ExecuteAsync(new AgentCommand(string.Empty, AgentCommandNames.PowerShutdown), cancellationToken);
+
+    /// <inheritdoc />
+    public async Task GoodnightAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ShutDownAsync(cancellationToken);
+        }
+        catch (PcCommandException ex) when (ex.Kind is PcFailureKind.AgentOffline or PcFailureKind.AgentUnreachable or PcFailureKind.Disabled)
+        {
+            // Already off, or never on: the Pi still goes to bed.
+            Logger.LogInformation("Goodnight: the PC isn't connected ({Kind}); only the Pi powers off", ex.Kind);
+        }
+
+        if (!PcSettings.PowerOffPiOnGoodnight)
+        {
+            return;
+        }
+
+        // Not tied to the request: the kiosk gets its answer, shows "Goodnight", and then
+        // the Pi goes.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, PcSettings.GoodnightDelaySeconds)));
+            await HubPower.PowerOffAsync();
+        });
+    }
+
+    /// <inheritdoc />
+    public Task SetDisplayModeAsync(string mode, CancellationToken cancellationToken)
+    {
+        if (mode is not (DisplayModes.Both or DisplayModes.MainOnly))
+        {
+            throw new PcCommandException(PcFailureKind.BadRequest, "mode must be both or mainOnly.");
+        }
+
+        return ExecuteAsync(new AgentCommand(string.Empty, AgentCommandNames.DisplaySetMode, Mode: mode), cancellationToken);
+    }
 
     private async Task<ResponseMessage> ExecuteAsync(AgentCommand command, CancellationToken cancellationToken)
     {

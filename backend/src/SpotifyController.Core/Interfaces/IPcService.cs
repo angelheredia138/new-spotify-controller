@@ -73,4 +73,40 @@ public interface IPcService
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the PC has passed it on.</returns>
     Task PreviousAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Turns the PC on with Wake-on-LAN, sent from the Pi. Does nothing if the PC is
+    /// already connected.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the packets have been sent.</returns>
+    Task WakeAsync(CancellationToken cancellationToken);
+
+    /// <summary>Locks the PC.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the PC has locked.</returns>
+    Task LockAsync(CancellationToken cancellationToken);
+
+    /// <summary>Restarts the PC.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the PC has accepted it.</returns>
+    Task RestartAsync(CancellationToken cancellationToken);
+
+    /// <summary>Shuts the PC down.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the PC has accepted it.</returns>
+    Task ShutDownAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Shuts the PC down if it's on, then powers the Pi off a few seconds later.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes once the PC has accepted (or was already off) and the Pi's power-off is scheduled.</returns>
+    Task GoodnightAsync(CancellationToken cancellationToken);
+
+    /// <summary>Shows both monitors, or the main one only.</summary>
+    /// <param name="mode"><c>both</c> or <c>mainOnly</c>.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when Windows has applied it.</returns>
+    Task SetDisplayModeAsync(string mode, CancellationToken cancellationToken);
 }

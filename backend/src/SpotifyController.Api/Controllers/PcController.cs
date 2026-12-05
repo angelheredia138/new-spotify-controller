@@ -158,6 +158,61 @@ public class PcController : ControllerBase
         ExecuteAsync(ct => PcService.PreviousAsync(ct), cancellationToken);
 
     /// <summary>
+    /// Turns the PC on with Wake-on-LAN. Works while the PC is off: the Pi sends it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>204 No Content once the packets are sent.</returns>
+    [HttpPost("power/wake")]
+    public Task<IActionResult> Wake(CancellationToken cancellationToken) =>
+        ExecuteAsync(ct => PcService.WakeAsync(ct), cancellationToken);
+
+    /// <summary>
+    /// Locks the PC.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>204 No Content on success.</returns>
+    [HttpPost("power/lock")]
+    public Task<IActionResult> Lock(CancellationToken cancellationToken) =>
+        ExecuteAsync(ct => PcService.LockAsync(ct), cancellationToken);
+
+    /// <summary>
+    /// Restarts the PC.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>204 No Content once the PC has accepted.</returns>
+    [HttpPost("power/restart")]
+    public Task<IActionResult> Restart(CancellationToken cancellationToken) =>
+        ExecuteAsync(ct => PcService.RestartAsync(ct), cancellationToken);
+
+    /// <summary>
+    /// Shuts the PC down.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>204 No Content once the PC has accepted.</returns>
+    [HttpPost("power/shutdown")]
+    public Task<IActionResult> ShutDown(CancellationToken cancellationToken) =>
+        ExecuteAsync(ct => PcService.ShutDownAsync(ct), cancellationToken);
+
+    /// <summary>
+    /// Shuts the PC down, then powers the Pi off.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>204 No Content; the Pi powers off a few seconds later.</returns>
+    [HttpPost("power/goodnight")]
+    public Task<IActionResult> Goodnight(CancellationToken cancellationToken) =>
+        ExecuteAsync(ct => PcService.GoodnightAsync(ct), cancellationToken);
+
+    /// <summary>
+    /// Shows both monitors, or the main one only.
+    /// </summary>
+    /// <param name="request">The mode.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>204 No Content once Windows has applied it.</returns>
+    [HttpPut("display/mode")]
+    public Task<IActionResult> SetDisplayMode([FromBody] PcDisplayModeRequest request, CancellationToken cancellationToken) =>
+        ExecuteAsync(ct => PcService.SetDisplayModeAsync(request.Mode ?? string.Empty, ct), cancellationToken);
+
+    /// <summary>
     /// The artwork of what's playing. The URL carries a version that changes with the
     /// picture, so a response can be cached for good.
     /// </summary>
@@ -262,6 +317,8 @@ public class PcController : ControllerBase
             PcFailureKind.AudioUnavailable => (StatusCodes.Status409Conflict, "PC_AUDIO_UNAVAILABLE"),
             PcFailureKind.MediaUnavailable => (StatusCodes.Status409Conflict, "PC_MEDIA_UNAVAILABLE"),
             PcFailureKind.NotFound => (StatusCodes.Status404NotFound, "PC_NOT_FOUND"),
+            PcFailureKind.DisplayUnavailable => (StatusCodes.Status409Conflict, "PC_DISPLAY_UNAVAILABLE"),
+            PcFailureKind.WakeNotConfigured => (StatusCodes.Status503ServiceUnavailable, "PC_WAKE_NOT_CONFIGURED"),
             _ => (StatusCodes.Status502BadGateway, "PC_AGENT_ERROR")
         };
 

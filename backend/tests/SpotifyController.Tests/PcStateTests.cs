@@ -1,9 +1,13 @@
+using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using SpotifyController.Core.Configuration;
 using SpotifyController.Core.Exceptions;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
 using SpotifyController.Infrastructure.Discord;
+using SpotifyController.Infrastructure.Pc;
 using SpotifyController.Infrastructure.Services;
 using Xunit;
 
@@ -147,6 +151,40 @@ public class PcStateStoreTests
     }
 
     [Fact]
+    public void TheSecondMonitorFoldsIntoThePcView()
+    {
+        var store = CreateConnectedStore();
+        store.Apply(new SnapshotMessage(Instance, 3, EmptyState()));
+        Assert.Null(store.GetPcState().Display);
+
+        store.Apply(new DisplayStateEvent(4, new DisplayStateDto("24G1WG4", true, false)));
+
+        var display = store.GetPcState().Display!;
+        Assert.Equal("24G1WG4", display.SecondName);
+        Assert.True(display.IsConnected);
+        Assert.False(display.IsActive);
+    }
+
+    [Fact]
+    public void WakingLastsUntilThePcConnectsOrTheWaitRunsOut()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 4, 22, 0, 0, TimeSpan.Zero));
+        var pcOptions = Options.Create(new PcOptions { MacAddress = "08:00:27:AA:BB:CC", WakeTimeoutSeconds = 180 });
+        var store = new AgentStateStore(Options.Create(new DiscordAgentOptions { Enabled = true }), clock, pcOptions);
+        store.SetLink(DiscordAgentLinkState.Lost);
+
+        store.MarkWakeSent();
+        Assert.Equal(clock.GetUtcNow(), store.GetPcState().Power.WakeSentAt);
+
+        clock.Advance(TimeSpan.FromSeconds(181));
+        Assert.Null(store.GetPcState().Power.WakeSentAt);
+
+        store.MarkWakeSent();
+        store.SetLink(DiscordAgentLinkState.Connected);
+        Assert.Null(store.GetPcState().Power.WakeSentAt);
+    }
+
+    [Fact]
     public async Task DisposingAPcSubscriptionEndsItsFeed()
     {
         IPcStateStream store = CreateConnectedStore();
@@ -165,11 +203,118 @@ public class PcStateStoreTests
 /// </summary>
 public class PcServiceTests
 {
-    private static (PcService Service, FakeSender Sender) Create(bool enabled = true)
+    private const string Mac = "08-00-27-AA-BB-CC";
+
+    private readonly FakeWake Wake = new();
+    private readonly FakeHubPower HubPower = new();
+    private AgentStateStore Store = null!;
+
+    private (PcService Service, FakeSender Sender) Create(bool enabled = true, string mac = Mac)
     {
         var options = Options.Create(new DiscordAgentOptions { Enabled = enabled, AgentToken = new string('x', 32) });
+        var pcOptions = Options.Create(new PcOptions { MacAddress = mac, GoodnightDelaySeconds = 0 });
         var sender = new FakeSender();
-        return (new PcService(new AgentStateStore(options), sender, options), sender);
+        Store = new AgentStateStore(options, null, pcOptions);
+        return (new PcService(Store, sender, options, pcOptions, Wake, HubPower, NullLogger<PcService>.Instance), sender);
+    }
+
+    [Fact]
+    public async Task WakeSendsTheConfiguredMacAndShowsWaking()
+    {
+        var (service, _) = Create();
+
+        await service.WakeAsync(CancellationToken.None);
+
+        Assert.Equal(new byte[] { 0x08, 0x00, 0x27, 0xAA, 0xBB, 0xCC }, Assert.Single(Wake.Sent));
+        var power = Store.GetPcState().Power;
+        Assert.True(power.CanWake);
+        Assert.NotNull(power.WakeSentAt);
+    }
+
+    [Fact]
+    public async Task WakeDoesNothingWhileThePcIsConnected()
+    {
+        var (service, _) = Create();
+        Store.SetLink(DiscordAgentLinkState.Connected);
+
+        await service.WakeAsync(CancellationToken.None);
+
+        Assert.Empty(Wake.Sent);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-mac")]
+    public async Task WakeWithoutAMacIsNotConfigured(string mac)
+    {
+        var (service, _) = Create(mac: mac);
+
+        var ex = await Assert.ThrowsAsync<PcCommandException>(() => service.WakeAsync(CancellationToken.None));
+
+        Assert.Equal(PcFailureKind.WakeNotConfigured, ex.Kind);
+        Assert.False(Store.GetPcState().Power.CanWake);
+        Assert.Empty(Wake.Sent);
+    }
+
+    [Fact]
+    public async Task GoodnightShutsThePcDownThenPowersThePiOff()
+    {
+        var (service, sender) = Create();
+
+        await service.GoodnightAsync(CancellationToken.None);
+
+        Assert.Equal(AgentCommandNames.PowerShutdown, Assert.Single(sender.Sent).Cmd);
+        Assert.True(await HubPower.PoweredOff.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task GoodnightStillPowersThePiOffWhenThePcIsAlreadyOff()
+    {
+        var (service, sender) = Create();
+        sender.Throw = new DiscordAgentException(DiscordFailureKind.AgentUnreachable, "gone");
+
+        await service.GoodnightAsync(CancellationToken.None);
+
+        Assert.True(await HubPower.PoweredOff.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Theory]
+    [InlineData("both")]
+    [InlineData("mainOnly")]
+    public async Task DisplayModesAreSent(string mode)
+    {
+        var (service, sender) = Create();
+
+        await service.SetDisplayModeAsync(mode, CancellationToken.None);
+
+        var command = Assert.Single(sender.Sent);
+        Assert.Equal(AgentCommandNames.DisplaySetMode, command.Cmd);
+        Assert.Equal(mode, command.Mode);
+    }
+
+    [Fact]
+    public async Task AnUnknownDisplayModeNeverLeavesThePi()
+    {
+        var (service, sender) = Create();
+
+        var ex = await Assert.ThrowsAsync<PcCommandException>(() => service.SetDisplayModeAsync("mirror", CancellationToken.None));
+
+        Assert.Equal(PcFailureKind.BadRequest, ex.Kind);
+        Assert.Empty(sender.Sent);
+    }
+
+    [Fact]
+    public async Task PowerCommandsAreSent()
+    {
+        var (service, sender) = Create();
+
+        await service.LockAsync(CancellationToken.None);
+        await service.RestartAsync(CancellationToken.None);
+        await service.ShutDownAsync(CancellationToken.None);
+
+        Assert.Equal(
+            new[] { AgentCommandNames.PowerLock, AgentCommandNames.PowerRestart, AgentCommandNames.PowerShutdown },
+            sender.Sent.Select(c => c.Cmd));
     }
 
     [Theory]
@@ -230,6 +375,7 @@ public class PcServiceTests
     [InlineData(AgentErrorCodes.AudioUnavailable, PcFailureKind.AudioUnavailable)]
     [InlineData(AgentErrorCodes.MediaUnavailable, PcFailureKind.MediaUnavailable)]
     [InlineData(AgentErrorCodes.BadRequest, PcFailureKind.BadRequest)]
+    [InlineData(AgentErrorCodes.DisplayUnavailable, PcFailureKind.DisplayUnavailable)]
     [InlineData(AgentErrorCodes.Internal, PcFailureKind.AgentError)]
     public async Task AgentErrorsMapToTheirOwnKinds(string code, PcFailureKind kind)
     {
@@ -267,6 +413,28 @@ public class PcServiceTests
         Assert.Empty(sender.Sent);
     }
 
+    private sealed class FakeWake : IWakeOnLan
+    {
+        public List<byte[]> Sent { get; } = new();
+
+        public Task SendAsync(byte[] macAddress, CancellationToken cancellationToken)
+        {
+            Sent.Add(macAddress);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeHubPower : IHubPower
+    {
+        public TaskCompletionSource<bool> PoweredOff { get; } = new();
+
+        public Task PowerOffAsync()
+        {
+            PoweredOff.TrySetResult(true);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class FakeSender : IAgentCommandSender
     {
         public List<AgentCommand> Sent { get; } = new();
@@ -287,5 +455,55 @@ public class PcServiceTests
             Sent.Add(command);
             return Task.FromResult(new ResponseMessage("id", Error == null, Error, Sessions: Sessions));
         }
+    }
+}
+
+/// <summary>
+/// The magic packet and where it goes.
+/// </summary>
+public class WakeOnLanTests
+{
+    [Theory]
+    [InlineData("08:BF:B8:01:02:03")]
+    [InlineData("08-bf-b8-01-02-03")]
+    [InlineData("08BFB8010203")]
+    [InlineData(" 08:bf:b8:01:02:03 ")]
+    public void MacAddressesParseInTheCommonForms(string text)
+    {
+        Assert.Equal(new byte[] { 0x08, 0xBF, 0xB8, 0x01, 0x02, 0x03 }, WakeOnLan.ParseMac(text));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("08:BF:B8:01:02")]
+    [InlineData("08:BF:B8:01:02:03:04")]
+    [InlineData("GG:BF:B8:01:02:03")]
+    public void AnythingElseIsNotAMac(string? text)
+    {
+        Assert.Null(WakeOnLan.ParseMac(text));
+    }
+
+    [Fact]
+    public void TheMagicPacketIsSixFfThenTheMacSixteenTimes()
+    {
+        var mac = new byte[] { 1, 2, 3, 4, 5, 6 };
+
+        var packet = WakeOnLan.BuildMagicPacket(mac);
+
+        Assert.Equal(102, packet.Length);
+        Assert.All(packet[..6], b => Assert.Equal(0xFF, b));
+        for (var i = 0; i < 16; i++)
+        {
+            Assert.Equal(mac, packet[(6 + (i * 6))..(12 + (i * 6))]);
+        }
+    }
+
+    [Theory]
+    [InlineData("10.0.0.49", "255.255.255.0", "10.0.0.255")]
+    [InlineData("192.168.1.20", "255.255.0.0", "192.168.255.255")]
+    public void TheSubnetBroadcastFollowsTheMask(string address, string mask, string broadcast)
+    {
+        Assert.Equal(IPAddress.Parse(broadcast), WakeOnLan.SubnetBroadcast(IPAddress.Parse(address), IPAddress.Parse(mask)));
     }
 }

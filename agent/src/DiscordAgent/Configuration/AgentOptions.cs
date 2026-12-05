@@ -184,3 +184,21 @@ public class AudioOutputLabel
     /// </summary>
     public string Match { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// The PC's monitors: which one is the second monitor, the one the hub's Display tile
+/// detaches for gaming.
+/// </summary>
+public class DisplayOptions
+{
+    /// <summary>
+    /// The configuration section name.
+    /// </summary>
+    public const string SectionName = "Display";
+
+    /// <summary>
+    /// Part of the second monitor's name, matched ignoring case, such as "24G1WG4". Empty
+    /// turns the Display tile off. <c>--list-outputs</c> prints the monitors' names.
+    /// </summary>
+    public string SecondMonitor { get; set; } = string.Empty;
+}

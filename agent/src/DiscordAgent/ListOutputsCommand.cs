@@ -8,7 +8,7 @@ namespace DiscordAgent;
 
 /// <summary>
 /// <c>DiscordAgent --list-outputs</c>: prints the PC's outputs, with the labels they get
-/// from <c>Audio:Outputs</c>, and what's playing. For filling in the labels, and for
+/// from <c>Audio:Outputs</c>, what's playing, and the monitors. For filling in the labels, and for
 /// checking the agent reads the PC the way the hub will show it.
 /// </summary>
 public static class ListOutputsCommand
@@ -59,6 +59,18 @@ public static class ListOutputsCommand
             ? "Nothing playing."
             : $"Now playing in {state.Media.AppName}: {state.Media.Title}{(state.Media.Artist == null ? string.Empty : " — " + state.Media.Artist)}"
               + $" ({(state.Media.IsPlaying ? "playing" : "paused")}, artwork {(state.Media.ArtworkJpeg == null ? "none" : $"{state.Media.ArtworkJpeg.Length * 3 / 4 / 1024} KB")})");
+
+        Console.WriteLine();
+        var displayOptions = services.GetRequiredService<IOptions<DisplayOptions>>();
+        using var display = new DisplayService(tracker, displayOptions, services.GetRequiredService<ILogger<DisplayService>>());
+        Console.WriteLine("Monitors:");
+        foreach (var monitor in display.ListMonitors())
+        {
+            var role = DisplayService.IsSecond(monitor.Name, displayOptions.Value.SecondMonitor) ? "  \"second\" (Display tile detaches it)" : string.Empty;
+            Console.WriteLine($"    {monitor.Name}{(monitor.IsActive ? string.Empty : " (detached)")}{role}");
+        }
+
+        Console.WriteLine("  Name the second monitor with Display:SecondMonitor in appsettings.Local.json.");
 
         await media.StopAsync(CancellationToken.None);
         await audio.StopAsync(CancellationToken.None);

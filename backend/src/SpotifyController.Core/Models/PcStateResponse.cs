@@ -28,6 +28,65 @@ public class PcStateResponse
     /// What's playing on the PC; null when nothing is, or the PC is not connected.
     /// </summary>
     public PcMedia? Media { get; set; }
+
+    /// <summary>
+    /// The second monitor; null when none is set up on the PC.
+    /// </summary>
+    public PcDisplay? Display { get; set; }
+
+    /// <summary>
+    /// Turning the PC on from the Pi.
+    /// </summary>
+    public PcPower Power { get; set; } = new();
+}
+
+/// <summary>
+/// The second monitor, the one "Main only" detaches.
+/// </summary>
+public class PcDisplay
+{
+    /// <summary>
+    /// Its name, such as "24G1WG4".
+    /// </summary>
+    public string SecondName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether Windows sees it plugged in.
+    /// </summary>
+    public bool IsConnected { get; set; }
+
+    /// <summary>
+    /// Whether Windows is driving it: false while detached ("Main only").
+    /// </summary>
+    public bool IsActive { get; set; }
+}
+
+/// <summary>
+/// Turning the PC on from the Pi.
+/// </summary>
+public class PcPower
+{
+    /// <summary>
+    /// Whether "Turn on PC" is set up (the PC's MAC address is configured).
+    /// </summary>
+    public bool CanWake { get; set; }
+
+    /// <summary>
+    /// When the last wake packet went out, while the PC hasn't connected since and the
+    /// wait hasn't run out; null otherwise. The kiosk shows "Waking…" while it's set.
+    /// </summary>
+    public DateTimeOffset? WakeSentAt { get; set; }
+}
+
+/// <summary>
+/// The body of <c>PUT /api/pc/display/mode</c>.
+/// </summary>
+public class PcDisplayModeRequest
+{
+    /// <summary>
+    /// <c>both</c> or <c>mainOnly</c>.
+    /// </summary>
+    public string? Mode { get; set; }
 }
 
 /// <summary>

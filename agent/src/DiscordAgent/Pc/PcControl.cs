@@ -55,6 +55,34 @@ public interface IMediaControl
 }
 
 /// <summary>
+/// Locks, restarts and shuts down the PC.
+/// </summary>
+public interface IPowerControl
+{
+    /// <summary>Locks the PC, as Win+L does.</summary>
+    void Lock();
+
+    /// <summary>Starts a restart a moment from now, so the Pi gets its answer first.</summary>
+    void Restart();
+
+    /// <summary>Starts a shutdown a moment from now, so the Pi gets its answer first.</summary>
+    void ShutDown();
+}
+
+/// <summary>
+/// Attaches and detaches the second monitor.
+/// </summary>
+public interface IDisplayControl
+{
+    /// <summary>
+    /// Shows both monitors, or the main one only. Followed by a refresh, so the state
+    /// event goes out before the method returns.
+    /// </summary>
+    /// <param name="mode">One of <see cref="DisplayModes"/>.</param>
+    void SetMode(string mode);
+}
+
+/// <summary>
 /// A PC command that could not be carried out, with the stable code to send the Pi.
 /// </summary>
 public sealed class PcControlException : Exception

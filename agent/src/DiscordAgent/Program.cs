@@ -63,6 +63,8 @@ if (args.Contains("--list-outputs", StringComparer.OrdinalIgnoreCase))
 {
     builder.Services.AddOptions<AudioOptions>()
         .Bind(builder.Configuration.GetSection(AudioOptions.SectionName));
+    builder.Services.AddOptions<DisplayOptions>()
+        .Bind(builder.Configuration.GetSection(DisplayOptions.SectionName));
     using var listHost = builder.Build();
     return await ListOutputsCommand.RunAsync(listHost.Services);
 }
@@ -85,6 +87,8 @@ if (!isOnlyInstance)
 
 builder.Services.AddOptions<AudioOptions>()
     .Bind(builder.Configuration.GetSection(AudioOptions.SectionName));
+builder.Services.AddOptions<DisplayOptions>()
+    .Bind(builder.Configuration.GetSection(DisplayOptions.SectionName));
 
 builder.Services.AddSingleton<AgentEventBus>();
 builder.Services.AddSingleton<IAgentEventSink>(provider => provider.GetRequiredService<AgentEventBus>());
@@ -97,13 +101,18 @@ builder.Services.AddSingleton(provider => new CallStateTracker(
 builder.Services.AddSingleton<PcStateTracker>();
 builder.Services.AddSingleton<AgentSnapshot>();
 
-// The PC itself: master volume, outputs and mixer; what's playing in any app.
+// The PC itself: master volume, outputs and mixer; what's playing in any app; power;
+// the second monitor.
 builder.Services.AddSingleton<CoreAudioService>();
 builder.Services.AddSingleton<IAudioControl>(provider => provider.GetRequiredService<CoreAudioService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<CoreAudioService>());
 builder.Services.AddSingleton<MediaSessionService>();
 builder.Services.AddSingleton<IMediaControl>(provider => provider.GetRequiredService<MediaSessionService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<MediaSessionService>());
+builder.Services.AddSingleton<IPowerControl, WindowsPower>();
+builder.Services.AddSingleton<DisplayService>();
+builder.Services.AddSingleton<IDisplayControl>(provider => provider.GetRequiredService<DisplayService>());
+builder.Services.AddHostedService(provider => provider.GetRequiredService<DisplayService>());
 builder.Services.AddSingleton<PcCommandHandler>();
 
 builder.Services.AddSingleton<KnownCallChannels>();

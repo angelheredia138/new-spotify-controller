@@ -62,6 +62,9 @@ public static class AgentProtocol
     /// <summary>Message type for <see cref="MediaStateEvent"/>.</summary>
     public const string MediaStateType = "media.state";
 
+    /// <summary>Message type for <see cref="DisplayStateEvent"/>.</summary>
+    public const string DisplayStateType = "display.state";
+
     /// <summary>How many recent message notifications the state keeps, most recent first.</summary>
     public const int MaxNotifications = 5;
 }
@@ -145,6 +148,9 @@ public static class AgentErrorCodes
 
     /// <summary>The named output device or app session no longer exists.</summary>
     public const string NotFound = "NOT_FOUND";
+
+    /// <summary>The second monitor isn't configured or connected, or Windows refused the change.</summary>
+    public const string DisplayUnavailable = "DISPLAY_UNAVAILABLE";
 }
 
 /// <summary>
@@ -159,6 +165,7 @@ public static class AgentErrorCodes
 /// <param name="Volume">For <c>setUserVolume</c>, 0–200; for the <c>audio.*</c> volume setters, 0–100.</param>
 /// <param name="DeviceId">For <c>audio.setOutput</c>: an <see cref="AudioOutputDto.Id"/>.</param>
 /// <param name="SessionId">For the <c>audio.setSession*</c> commands: an <see cref="AudioSessionDto.Id"/>.</param>
+/// <param name="Mode">For <c>display.setMode</c>: one of <see cref="DisplayModes"/>.</param>
 public sealed record AgentCommand(
     string Id,
     string Cmd,
@@ -167,7 +174,8 @@ public sealed record AgentCommand(
     bool? Value = null,
     int? Volume = null,
     string? DeviceId = null,
-    string? SessionId = null);
+    string? SessionId = null,
+    string? Mode = null);
 
 /// <summary>
 /// The command names on <see cref="AgentCommand.Cmd"/>.
@@ -227,6 +235,30 @@ public static class AgentCommandNames
 
     /// <summary>Goes back on the media session the state shows.</summary>
     public const string MediaPrevious = "media.previous";
+
+    /// <summary>Locks the PC.</summary>
+    public const string PowerLock = "power.lock";
+
+    /// <summary>Restarts the PC. Answered before Windows begins.</summary>
+    public const string PowerRestart = "power.restart";
+
+    /// <summary>Shuts the PC down. Answered before Windows begins.</summary>
+    public const string PowerShutdown = "power.shutdown";
+
+    /// <summary>Shows both monitors, or the main one only: <see cref="AgentCommand.Mode"/>.</summary>
+    public const string DisplaySetMode = "display.setMode";
+}
+
+/// <summary>
+/// The values of <see cref="AgentCommand.Mode"/> for <c>display.setMode</c>.
+/// </summary>
+public static class DisplayModes
+{
+    /// <summary>Both monitors, extended as Windows last had them.</summary>
+    public const string Both = "both";
+
+    /// <summary>The second monitor detached, like Win+P.</summary>
+    public const string MainOnly = "mainOnly";
 }
 
 /// <summary>
@@ -498,6 +530,11 @@ public sealed record MessageMediaDto(
 /// <param name="Audio">The whole audio section; null if the agent can't read it.</param>
 public sealed record AudioStateEvent(long Seq, AudioStateDto? Audio) : AgentEvent(AgentProtocol.AudioStateType, Seq);
 
+/// <summary>The second monitor was attached, detached, plugged in or unplugged.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Display">The whole display section; null when no second monitor is configured.</param>
+public sealed record DisplayStateEvent(long Seq, DisplayStateDto? Display) : AgentEvent(AgentProtocol.DisplayStateType, Seq);
+
 /// <summary>What's playing on the PC changed.</summary>
 /// <param name="Seq">Sequence number.</param>
 /// <param name="Media">The session shown; null when no app has one.</param>
@@ -508,7 +545,16 @@ public sealed record MediaStateEvent(long Seq, MediaStateDto? Media) : AgentEven
 /// </summary>
 /// <param name="Audio">Outputs and master volume; null if the agent can't read them.</param>
 /// <param name="Media">What's playing; null when nothing has a media session.</param>
-public sealed record PcStateDto(AudioStateDto? Audio, MediaStateDto? Media);
+/// <param name="Display">The second monitor; null when none is configured, or from agents that predate it.</param>
+public sealed record PcStateDto(AudioStateDto? Audio, MediaStateDto? Media, DisplayStateDto? Display = null);
+
+/// <summary>
+/// The second monitor, the one "Main only" detaches.
+/// </summary>
+/// <param name="SecondName">Its name, such as "24G1WG4".</param>
+/// <param name="IsConnected">Whether Windows sees it plugged in.</param>
+/// <param name="IsActive">Whether Windows is driving it: false when detached.</param>
+public sealed record DisplayStateDto(string SecondName, bool IsConnected, bool IsActive);
 
 /// <summary>
 /// The PC's outputs and the default output's volume.

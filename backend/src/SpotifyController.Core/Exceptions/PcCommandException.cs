@@ -29,6 +29,12 @@ public enum PcFailureKind
     /// <summary>The output or app is gone.</summary>
     NotFound,
 
+    /// <summary>The second monitor isn't set up or connected, or Windows refused.</summary>
+    DisplayUnavailable,
+
+    /// <summary>"Turn on PC" isn't set up: no MAC address on the Pi.</summary>
+    WakeNotConfigured,
+
     /// <summary>The agent failed internally.</summary>
     AgentError
 }

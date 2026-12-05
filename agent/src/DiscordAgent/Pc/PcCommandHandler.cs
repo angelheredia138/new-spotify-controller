@@ -4,12 +4,14 @@ using DiscordAgent.Models;
 namespace DiscordAgent.Pc;
 
 /// <summary>
-/// Executes the Pi's <c>audio.*</c> and <c>media.*</c> commands.
+/// Executes the Pi's <c>audio.*</c>, <c>media.*</c>, <c>power.*</c> and <c>display.*</c> commands.
 /// </summary>
 public class PcCommandHandler
 {
     private readonly IAudioControl Audio;
     private readonly IMediaControl Media;
+    private readonly IPowerControl Power;
+    private readonly IDisplayControl Display;
     private readonly ILogger<PcCommandHandler> Logger;
 
     /// <summary>
@@ -17,11 +19,20 @@ public class PcCommandHandler
     /// </summary>
     /// <param name="audio">The PC's audio.</param>
     /// <param name="media">The PC's media session.</param>
+    /// <param name="power">Lock, restart and shut down.</param>
+    /// <param name="display">The second monitor.</param>
     /// <param name="logger">The logger instance.</param>
-    public PcCommandHandler(IAudioControl audio, IMediaControl media, ILogger<PcCommandHandler> logger)
+    public PcCommandHandler(
+        IAudioControl audio,
+        IMediaControl media,
+        IPowerControl power,
+        IDisplayControl display,
+        ILogger<PcCommandHandler> logger)
     {
         Audio = audio;
         Media = media;
+        Power = power;
+        Display = display;
         Logger = logger;
     }
 
@@ -29,9 +40,12 @@ public class PcCommandHandler
     /// Whether a command is one of this handler's.
     /// </summary>
     /// <param name="cmd">The command name.</param>
-    /// <returns>True for <c>audio.*</c> and <c>media.*</c>.</returns>
+    /// <returns>True for <c>audio.*</c>, <c>media.*</c>, <c>power.*</c> and <c>display.*</c>.</returns>
     public static bool Handles(string cmd) =>
-        cmd.StartsWith("audio.", StringComparison.Ordinal) || cmd.StartsWith("media.", StringComparison.Ordinal);
+        cmd.StartsWith("audio.", StringComparison.Ordinal)
+        || cmd.StartsWith("media.", StringComparison.Ordinal)
+        || cmd.StartsWith("power.", StringComparison.Ordinal)
+        || cmd.StartsWith("display.", StringComparison.Ordinal);
 
     /// <summary>
     /// Executes a command.
@@ -76,6 +90,18 @@ public class PcCommandHandler
                 case AgentCommandNames.MediaPrevious:
                     await Media.PreviousAsync();
                     break;
+                case AgentCommandNames.PowerLock:
+                    Power.Lock();
+                    break;
+                case AgentCommandNames.PowerRestart:
+                    Power.Restart();
+                    break;
+                case AgentCommandNames.PowerShutdown:
+                    Power.ShutDown();
+                    break;
+                case AgentCommandNames.DisplaySetMode:
+                    Display.SetMode(command.Mode!);
+                    break;
             }
 
             return new ResponseMessage(command.Id, true);
@@ -88,9 +114,12 @@ public class PcCommandHandler
         catch (COMException ex)
         {
             Logger.LogWarning("{Command} failed in Windows: 0x{HResult:X8} {Message}", command.Cmd, ex.HResult, ex.Message);
-            return Fail(command, new AgentError(
-                command.Cmd.StartsWith("media.", StringComparison.Ordinal) ? AgentErrorCodes.MediaUnavailable : AgentErrorCodes.AudioUnavailable,
-                "Windows refused the change."));
+            return Fail(command, new AgentError(UnavailableCode(command.Cmd), "Windows refused the change."));
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Logger.LogWarning("{Command} failed in Windows: {Message}", command.Cmd, ex.Message);
+            return Fail(command, new AgentError(UnavailableCode(command.Cmd), "Windows refused the change."));
         }
     }
 
@@ -100,6 +129,14 @@ public class PcCommandHandler
     /// <param name="value">The requested value.</param>
     /// <returns>The value, within 0–100.</returns>
     public static int ClampPercent(int value) => Math.Clamp(value, 0, 100);
+
+    private static string UnavailableCode(string cmd) => cmd.Split('.')[0] switch
+    {
+        "media" => AgentErrorCodes.MediaUnavailable,
+        "display" => AgentErrorCodes.DisplayUnavailable,
+        "audio" => AgentErrorCodes.AudioUnavailable,
+        _ => AgentErrorCodes.Internal
+    };
 
     private static AgentError? Validate(AgentCommand command)
     {
@@ -112,10 +149,14 @@ public class PcCommandHandler
                 BadRequest("audio.setSessionVolume requires a sessionId and a volume."),
             AgentCommandNames.AudioSetSessionMute when string.IsNullOrEmpty(command.SessionId) || command.Value == null =>
                 BadRequest("audio.setSessionMute requires a sessionId and a value."),
+            AgentCommandNames.DisplaySetMode when command.Mode is not (DisplayModes.Both or DisplayModes.MainOnly) =>
+                BadRequest("display.setMode requires a mode of both or mainOnly."),
             AgentCommandNames.AudioSetVolume or AgentCommandNames.AudioSetMute or AgentCommandNames.AudioSetOutput
                 or AgentCommandNames.AudioGetSessions or AgentCommandNames.AudioSetSessionVolume
                 or AgentCommandNames.AudioSetSessionMute or AgentCommandNames.MediaPlayPause
-                or AgentCommandNames.MediaNext or AgentCommandNames.MediaPrevious => null,
+                or AgentCommandNames.MediaNext or AgentCommandNames.MediaPrevious
+                or AgentCommandNames.PowerLock or AgentCommandNames.PowerRestart or AgentCommandNames.PowerShutdown
+                or AgentCommandNames.DisplaySetMode => null,
             _ => BadRequest($"Unknown command '{command.Cmd}'.")
         };
     }

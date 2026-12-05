@@ -14,6 +14,7 @@ public class PcStateTracker
 
     private AudioStateDto? Audio;
     private MediaStateDto? Media;
+    private DisplayStateDto? Display;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PcStateTracker"/> class.
@@ -34,7 +35,7 @@ public class PcStateTracker
     {
         lock (Sequence.Gate)
         {
-            return new PcStateDto(Audio, Media);
+            return new PcStateDto(Audio, Media, Display);
         }
     }
 
@@ -74,6 +75,26 @@ public class PcStateTracker
 
             Media = media;
             Sink.Publish(new MediaStateEvent(Sequence.Next(), media));
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Replaces the display section.
+    /// </summary>
+    /// <param name="display">The second monitor; null if none is configured.</param>
+    /// <returns>True if it changed and an event was published.</returns>
+    public bool SetDisplay(DisplayStateDto? display)
+    {
+        lock (Sequence.Gate)
+        {
+            if (Equals(Display, display))
+            {
+                return false;
+            }
+
+            Display = display;
+            Sink.Publish(new DisplayStateEvent(Sequence.Next(), display));
             return true;
         }
     }

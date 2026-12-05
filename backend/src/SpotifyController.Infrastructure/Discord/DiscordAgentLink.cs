@@ -389,6 +389,7 @@ public sealed class DiscordAgentLink : IDiscordAgentLink, IAgentCommandSender
                         AgentProtocol.NotificationType => root.Deserialize<NotificationEvent>(AgentProtocol.JsonOptions),
                         AgentProtocol.AudioStateType => root.Deserialize<AudioStateEvent>(AgentProtocol.JsonOptions),
                         AgentProtocol.MediaStateType => root.Deserialize<MediaStateEvent>(AgentProtocol.JsonOptions),
+                        AgentProtocol.DisplayStateType => root.Deserialize<DisplayStateEvent>(AgentProtocol.JsonOptions),
                         _ => null
                     };
 
