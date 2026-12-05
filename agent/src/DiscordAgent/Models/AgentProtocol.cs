@@ -56,6 +56,12 @@ public static class AgentProtocol
     /// <summary>Message type for <see cref="NotificationEvent"/>.</summary>
     public const string NotificationType = "notification";
 
+    /// <summary>Message type for <see cref="AudioStateEvent"/>.</summary>
+    public const string AudioStateType = "audio.state";
+
+    /// <summary>Message type for <see cref="MediaStateEvent"/>.</summary>
+    public const string MediaStateType = "media.state";
+
     /// <summary>How many recent message notifications the state keeps, most recent first.</summary>
     public const int MaxNotifications = 5;
 }
@@ -130,6 +136,15 @@ public static class AgentErrorCodes
 
     /// <summary>Anything else.</summary>
     public const string Internal = "INTERNAL";
+
+    /// <summary>The PC's audio could not be read or changed (no output device, or Windows refused).</summary>
+    public const string AudioUnavailable = "AUDIO_UNAVAILABLE";
+
+    /// <summary>Nothing is playing that the PC's media controls can reach.</summary>
+    public const string MediaUnavailable = "MEDIA_UNAVAILABLE";
+
+    /// <summary>The named output device or app session no longer exists.</summary>
+    public const string NotFound = "NOT_FOUND";
 }
 
 /// <summary>
@@ -141,14 +156,18 @@ public static class AgentErrorCodes
 /// <param name="ChannelId">For <c>answer</c> and <c>dismissIncoming</c>.</param>
 /// <param name="UserId">For <c>setUserVolume</c> and <c>setUserMute</c>.</param>
 /// <param name="Value">For the boolean setters.</param>
-/// <param name="Volume">For <c>setUserVolume</c>, 0–200.</param>
+/// <param name="Volume">For <c>setUserVolume</c>, 0–200; for the <c>audio.*</c> volume setters, 0–100.</param>
+/// <param name="DeviceId">For <c>audio.setOutput</c>: an <see cref="AudioOutputDto.Id"/>.</param>
+/// <param name="SessionId">For the <c>audio.setSession*</c> commands: an <see cref="AudioSessionDto.Id"/>.</param>
 public sealed record AgentCommand(
     string Id,
     string Cmd,
     string? ChannelId = null,
     string? UserId = null,
     bool? Value = null,
-    int? Volume = null);
+    int? Volume = null,
+    string? DeviceId = null,
+    string? SessionId = null);
 
 /// <summary>
 /// The command names on <see cref="AgentCommand.Cmd"/>.
@@ -181,6 +200,33 @@ public static class AgentCommandNames
 
     /// <summary>Per-user local mute.</summary>
     public const string SetUserMute = "setUserMute";
+
+    /// <summary>The PC's master volume, 0–100, on the default output.</summary>
+    public const string AudioSetVolume = "audio.setVolume";
+
+    /// <summary>Mutes or unmutes the default output.</summary>
+    public const string AudioSetMute = "audio.setMute";
+
+    /// <summary>Makes <see cref="AgentCommand.DeviceId"/> the default output, for every role.</summary>
+    public const string AudioSetOutput = "audio.setOutput";
+
+    /// <summary>Lists the apps playing on the default output; the response carries them.</summary>
+    public const string AudioGetSessions = "audio.getSessions";
+
+    /// <summary>One app's volume, 0–100.</summary>
+    public const string AudioSetSessionVolume = "audio.setSessionVolume";
+
+    /// <summary>Mutes or unmutes one app.</summary>
+    public const string AudioSetSessionMute = "audio.setSessionMute";
+
+    /// <summary>Toggles play and pause on the media session the state shows.</summary>
+    public const string MediaPlayPause = "media.playPause";
+
+    /// <summary>Skips to the next track on the media session the state shows.</summary>
+    public const string MediaNext = "media.next";
+
+    /// <summary>Goes back on the media session the state shows.</summary>
+    public const string MediaPrevious = "media.previous";
 }
 
 /// <summary>
@@ -205,7 +251,13 @@ public sealed record AgentError(string Code, string Message, int? RpcCode = null
 /// <param name="Ok">Whether it succeeded.</param>
 /// <param name="Error">The failure, when <paramref name="Ok"/> is false.</param>
 /// <param name="Snapshot">For <c>getState</c>, the snapshot.</param>
-public sealed record ResponseMessage(string Id, bool Ok, AgentError? Error = null, SnapshotMessage? Snapshot = null)
+/// <param name="Sessions">For <c>audio.getSessions</c>, the apps.</param>
+public sealed record ResponseMessage(
+    string Id,
+    bool Ok,
+    AgentError? Error = null,
+    SnapshotMessage? Snapshot = null,
+    IReadOnlyList<AudioSessionDto>? Sessions = null)
     : AgentMessage(AgentProtocol.ResponseType);
 
 /// <summary>
@@ -287,6 +339,7 @@ public sealed record NotificationEvent(long Seq, MessageNotificationDto Notifica
 /// <param name="IncomingCall">The ringing call; null if none.</param>
 /// <param name="OngoingCalls">Calls going on without the user; null from agents that predate it.</param>
 /// <param name="Notifications">Recent message notifications, most recent first; null from agents that predate it.</param>
+/// <param name="Pc">The PC's audio and media; null from agents that predate it.</param>
 public sealed record AgentStateDto(
     AgentStatusDto Status,
     VoiceSettingsDto? VoiceSettings,
@@ -294,7 +347,8 @@ public sealed record AgentStateDto(
     CallDto? Call,
     IncomingCallDto? IncomingCall,
     IReadOnlyList<OngoingCallDto>? OngoingCalls = null,
-    IReadOnlyList<MessageNotificationDto>? Notifications = null);
+    IReadOnlyList<MessageNotificationDto>? Notifications = null,
+    PcStateDto? Pc = null);
 
 /// <summary>
 /// Discord client status.
@@ -433,3 +487,92 @@ public sealed record MessageMediaDto(
     int? Width,
     int? Height,
     bool IsSpoiler);
+
+// ── The PC: audio and media ─────────────────────────────────────────────────────────
+//
+// Each PC event carries its whole section, so applying one never depends on the one
+// before it. They share the seq with the Discord events above: one agent, one ordering.
+
+/// <summary>The PC's audio changed: outputs, the default, or its volume.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Audio">The whole audio section; null if the agent can't read it.</param>
+public sealed record AudioStateEvent(long Seq, AudioStateDto? Audio) : AgentEvent(AgentProtocol.AudioStateType, Seq);
+
+/// <summary>What's playing on the PC changed.</summary>
+/// <param name="Seq">Sequence number.</param>
+/// <param name="Media">The session shown; null when no app has one.</param>
+public sealed record MediaStateEvent(long Seq, MediaStateDto? Media) : AgentEvent(AgentProtocol.MediaStateType, Seq);
+
+/// <summary>
+/// The PC's own state, beside Discord's.
+/// </summary>
+/// <param name="Audio">Outputs and master volume; null if the agent can't read them.</param>
+/// <param name="Media">What's playing; null when nothing has a media session.</param>
+public sealed record PcStateDto(AudioStateDto? Audio, MediaStateDto? Media);
+
+/// <summary>
+/// The PC's outputs and the default output's volume.
+/// </summary>
+/// <param name="Outputs">Every active output: the labelled ones first, in configured order, then the rest by name.</param>
+/// <param name="Volume">The default output's master volume, 0–100.</param>
+/// <param name="Muted">Whether the default output is muted.</param>
+public sealed record AudioStateDto(IReadOnlyList<AudioOutputDto> Outputs, int Volume, bool Muted)
+{
+    /// <inheritdoc />
+    public bool Equals(AudioStateDto? other)
+    {
+        return other is not null
+               && Volume == other.Volume
+               && Muted == other.Muted
+               && Outputs.SequenceEqual(other.Outputs);
+    }
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Volume, Muted, Outputs.Count);
+}
+
+/// <summary>
+/// One output device.
+/// </summary>
+/// <param name="Id">Windows' endpoint ID; pass it to <c>audio.setOutput</c>.</param>
+/// <param name="Name">Windows' name for it, such as "Headphones (High Definition Audio Device)".</param>
+/// <param name="Label">The short name configured for it on the PC, such as "Speakers"; null if none.
+/// Labelled outputs are the pair the hub's one-tap switch flips between.</param>
+/// <param name="IsDefault">Whether it is the default output.</param>
+public sealed record AudioOutputDto(string Id, string Name, string? Label, bool IsDefault);
+
+/// <summary>
+/// One app's audio on the default output, for the mixer.
+/// </summary>
+/// <param name="Id">Stable while the app runs; pass it to the <c>audio.setSession*</c> commands.</param>
+/// <param name="Name">The app's name.</param>
+/// <param name="Volume">Its volume, 0–100.</param>
+/// <param name="Muted">Whether it is muted.</param>
+/// <param name="IsActive">Whether it is making sound right now.</param>
+public sealed record AudioSessionDto(string Id, string Name, int Volume, bool Muted, bool IsActive);
+
+/// <summary>
+/// The media session the hub shows: the one Windows' media keys control if it's playing,
+/// otherwise any that is playing, otherwise the paused one Windows considers current.
+/// </summary>
+/// <param name="AppName">The app's name, such as "Chrome".</param>
+/// <param name="Title">The track or video title.</param>
+/// <param name="Artist">The artist or channel, if given.</param>
+/// <param name="AlbumTitle">The album, if given.</param>
+/// <param name="IsPlaying">Whether it is playing.</param>
+/// <param name="CanPlayPause">Whether play/pause works.</param>
+/// <param name="CanNext">Whether skipping forward works.</param>
+/// <param name="CanPrevious">Whether skipping back works.</param>
+/// <param name="IsSpotify">Whether this is the Spotify app, whose richer state comes from Spotify's API.</param>
+/// <param name="ArtworkJpeg">The artwork as a small base64 JPEG; null if none.</param>
+public sealed record MediaStateDto(
+    string AppName,
+    string Title,
+    string? Artist,
+    string? AlbumTitle,
+    bool IsPlaying,
+    bool CanPlayPause,
+    bool CanNext,
+    bool CanPrevious,
+    bool IsSpotify,
+    string? ArtworkJpeg);

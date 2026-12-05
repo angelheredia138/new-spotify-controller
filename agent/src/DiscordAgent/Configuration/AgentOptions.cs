@@ -147,3 +147,40 @@ public class AgentStorageOptions
             : Path.GetFullPath(Environment.ExpandEnvironmentVariables(DataDirectory));
     }
 }
+
+/// <summary>
+/// The PC's audio: which outputs the hub's one-tap switch flips between, and what to
+/// call them.
+/// </summary>
+public class AudioOptions
+{
+    /// <summary>
+    /// The configuration section name.
+    /// </summary>
+    public const string SectionName = "Audio";
+
+    /// <summary>
+    /// The labelled outputs, in the order the hub shows them. Windows names outputs after
+    /// the hardware ("XV240Y X1 (NVIDIA High Definition Audio)"), which says nothing about
+    /// which one is the speakers, so each gets a short label here. Outputs that aren't
+    /// listed still appear in the hub's Audio view under Windows' name.
+    /// </summary>
+    public List<AudioOutputLabel> Outputs { get; set; } = new();
+}
+
+/// <summary>
+/// A short name for one output.
+/// </summary>
+public class AudioOutputLabel
+{
+    /// <summary>
+    /// What the hub calls it, such as "Speakers".
+    /// </summary>
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Part of Windows' name for it, matched ignoring case, such as "XV240Y". The first
+    /// active output whose name contains it gets the label.
+    /// </summary>
+    public string Match { get; set; } = string.Empty;
+}

@@ -1,12 +1,14 @@
 using System.Text.Json;
 using DiscordAgent.Models;
+using DiscordAgent.Pc;
 using DiscordAgent.Rpc;
 using DiscordAgent.State;
 
 namespace DiscordAgent;
 
 /// <summary>
-/// Executes commands from the Pi against Discord and builds their responses.
+/// Executes commands from the Pi against Discord, passes the PC's own commands to
+/// <see cref="PcCommandHandler"/>, and builds their responses.
 /// <para>
 /// Responses carry success or failure only — never state. State reaches the Pi solely
 /// through seq-stamped events, so a slow response can never overwrite fresher state.
@@ -24,6 +26,8 @@ public class AgentCommandHandler
 
     private readonly DiscordSessionService Session;
     private readonly CallStateTracker Tracker;
+    private readonly AgentSnapshot Snapshot;
+    private readonly PcCommandHandler Pc;
     private readonly ILogger<AgentCommandHandler> Logger;
 
     /// <summary>
@@ -31,11 +35,20 @@ public class AgentCommandHandler
     /// </summary>
     /// <param name="session">The Discord session.</param>
     /// <param name="tracker">The state tracker.</param>
+    /// <param name="snapshot">The whole agent's state, for <c>getState</c>.</param>
+    /// <param name="pc">The handler for the PC's own commands.</param>
     /// <param name="logger">The logger instance.</param>
-    public AgentCommandHandler(DiscordSessionService session, CallStateTracker tracker, ILogger<AgentCommandHandler> logger)
+    public AgentCommandHandler(
+        DiscordSessionService session,
+        CallStateTracker tracker,
+        AgentSnapshot snapshot,
+        PcCommandHandler pc,
+        ILogger<AgentCommandHandler> logger)
     {
         Session = session;
         Tracker = tracker;
+        Snapshot = snapshot;
+        Pc = pc;
         Logger = logger;
     }
 
@@ -83,12 +96,18 @@ public class AgentCommandHandler
                 return Ok(command);
 
             case AgentCommandNames.GetState:
-                return new ResponseMessage(command.Id, true, Snapshot: Tracker.Snapshot());
+                return new ResponseMessage(command.Id, true, Snapshot: Snapshot.Take());
 
             case AgentCommandNames.DismissIncoming:
                 // Ignore: the Pi stops ringing and the PC goes quiet. Discord has no decline.
                 Session.IgnoreIncomingCall(command.ChannelId);
                 return Ok(command);
+        }
+
+        // The PC's own commands never wait on Discord.
+        if (PcCommandHandler.Handles(command.Cmd))
+        {
+            return await Pc.HandleAsync(command);
         }
 
         var validation = Validate(command);

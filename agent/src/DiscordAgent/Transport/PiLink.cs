@@ -59,7 +59,7 @@ public class PiLink : BackgroundService
     private const int MaxMessageBytes = 1024 * 1024;
 
     private readonly AgentEventBus Bus;
-    private readonly CallStateTracker Tracker;
+    private readonly AgentSnapshot Snapshot;
     private readonly AgentCommandHandler Handler;
     private readonly PiLinkOptions Options;
     private readonly TimeProvider Clock;
@@ -69,21 +69,21 @@ public class PiLink : BackgroundService
     /// Initializes a new instance of the <see cref="PiLink"/> class.
     /// </summary>
     /// <param name="bus">The event bus.</param>
-    /// <param name="tracker">The state tracker.</param>
+    /// <param name="snapshot">The whole agent's state, sent first on every link.</param>
     /// <param name="handler">The command handler.</param>
     /// <param name="options">The link options.</param>
     /// <param name="clock">The time provider.</param>
     /// <param name="logger">The logger instance.</param>
     public PiLink(
         AgentEventBus bus,
-        CallStateTracker tracker,
+        AgentSnapshot snapshot,
         AgentCommandHandler handler,
         IOptions<PiLinkOptions> options,
         TimeProvider clock,
         ILogger<PiLink> logger)
     {
         Bus = bus;
-        Tracker = tracker;
+        Snapshot = snapshot;
         Handler = handler;
         Options = options.Value;
         Clock = clock;
@@ -177,7 +177,7 @@ public class PiLink : BackgroundService
 
         try
         {
-            await SendAsync(socket, Tracker.Snapshot(), linkCancellation.Token);
+            await SendAsync(socket, Snapshot.Take(), linkCancellation.Token);
 
             var sendLoop = SendLoopAsync(socket, channel.Reader, linkCancellation.Token);
             var receiveLoop = ReceiveLoopAsync(socket, channel.Writer, linkCancellation.Token);

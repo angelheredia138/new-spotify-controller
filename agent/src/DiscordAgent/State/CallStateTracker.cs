@@ -33,11 +33,8 @@ public interface IAgentEventSink
 /// </summary>
 public class CallStateTracker
 {
-    private readonly object Gate = new();
     private readonly IAgentEventSink Sink;
-    private readonly string InstanceId = Guid.NewGuid().ToString("N");
-
-    private long Seq;
+    private readonly AgentSequence Sequence;
     private AgentStatusDto Status = new(DiscordClientStates.Unknown, null);
     private VoiceSettingsDto? VoiceSettings;
     private string? ConnectionState;
@@ -64,9 +61,23 @@ public class CallStateTracker
     /// </summary>
     /// <param name="sink">Where events go.</param>
     public CallStateTracker(IAgentEventSink sink)
+        : this(sink, new AgentSequence())
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="CallStateTracker"/> class that shares
+    /// its seq, and its lock, with the agent's other state.
+    /// </summary>
+    /// <param name="sink">Where events go.</param>
+    /// <param name="sequence">The agent's sequence.</param>
+    public CallStateTracker(IAgentEventSink sink, AgentSequence sequence)
     {
         Sink = sink;
+        Sequence = sequence;
     }
+
+    private object Gate => Sequence.Gate;
 
     /// <summary>
     /// The channel of the current call, or null.
@@ -147,8 +158,8 @@ public class CallStateTracker
         lock (Gate)
         {
             return new SnapshotMessage(
-                InstanceId,
-                Seq,
+                Sequence.InstanceId,
+                Sequence.Current,
                 new AgentStateDto(Status, VoiceSettings, ConnectionState, Call?.ToDto(), Incoming, OngoingLocked(), Notifications.ToList()));
         }
     }
@@ -174,7 +185,7 @@ public class CallStateTracker
                 Notifications.RemoveRange(AgentProtocol.MaxNotifications, Notifications.Count - AgentProtocol.MaxNotifications);
             }
 
-            Sink.Publish(new NotificationEvent(++Seq, notification));
+            Sink.Publish(new NotificationEvent(Sequence.Next(), notification));
             return true;
         }
     }
@@ -195,7 +206,7 @@ public class CallStateTracker
             }
 
             Status = next;
-            Sink.Publish(new AgentStatusEvent(++Seq, Status));
+            Sink.Publish(new AgentStatusEvent(Sequence.Next(), Status));
         }
     }
 
@@ -213,7 +224,7 @@ public class CallStateTracker
             }
 
             VoiceSettings = settings;
-            Sink.Publish(new VoiceSettingsEvent(++Seq, VoiceSettings));
+            Sink.Publish(new VoiceSettingsEvent(Sequence.Next(), VoiceSettings));
         }
     }
 
@@ -232,7 +243,7 @@ public class CallStateTracker
             }
 
             ConnectionState = state;
-            Sink.Publish(new ConnectionStateEvent(++Seq, ConnectionState));
+            Sink.Publish(new ConnectionStateEvent(Sequence.Next(), ConnectionState));
             return true;
         }
     }
@@ -260,7 +271,7 @@ public class CallStateTracker
                 OtherCalls.RemoveAll(c => c.ChannelId == channel.ChannelId);
             }
 
-            Sink.Publish(new CallStateEvent(++Seq, Call?.ToDto()));
+            Sink.Publish(new CallStateEvent(Sequence.Next(), Call?.ToDto()));
 
             if (channel != null && Incoming != null && Incoming.ChannelId == channel.ChannelId)
             {
@@ -294,7 +305,7 @@ public class CallStateTracker
             }
 
             Call.Participants[state.User.Id] = next;
-            Sink.Publish(new CallStateEvent(++Seq, Call.ToDto()));
+            Sink.Publish(new CallStateEvent(Sequence.Next(), Call.ToDto()));
         }
     }
 
@@ -326,7 +337,7 @@ public class CallStateTracker
             }
 
             Call.Participants[userId] = next;
-            Sink.Publish(new CallStateEvent(++Seq, Call.ToDto()));
+            Sink.Publish(new CallStateEvent(Sequence.Next(), Call.ToDto()));
         }
     }
 
@@ -343,7 +354,7 @@ public class CallStateTracker
                 return;
             }
 
-            Sink.Publish(new CallStateEvent(++Seq, Call.ToDto()));
+            Sink.Publish(new CallStateEvent(Sequence.Next(), Call.ToDto()));
         }
     }
 
@@ -364,7 +375,7 @@ public class CallStateTracker
             }
 
             Call.Participants[userId] = existing with { Speaking = speaking };
-            Sink.Publish(new SpeakingEvent(++Seq, userId, speaking));
+            Sink.Publish(new SpeakingEvent(Sequence.Next(), userId, speaking));
         }
     }
 
@@ -400,7 +411,7 @@ public class CallStateTracker
             }
 
             Incoming = call;
-            Sink.Publish(new IncomingCallEvent(++Seq, call));
+            Sink.Publish(new IncomingCallEvent(Sequence.Next(), call));
             PublishOngoingLocked();
             return true;
         }
@@ -426,7 +437,7 @@ public class CallStateTracker
                 if (enriched != Incoming)
                 {
                     Incoming = enriched;
-                    Sink.Publish(new IncomingCallEvent(++Seq, Incoming));
+                    Sink.Publish(new IncomingCallEvent(Sequence.Next(), Incoming));
                 }
             }
 
@@ -577,26 +588,26 @@ public class CallStateTracker
             if (Call != null)
             {
                 Call = null;
-                Sink.Publish(new CallStateEvent(++Seq, null));
+                Sink.Publish(new CallStateEvent(Sequence.Next(), null));
             }
 
             if (VoiceSettings != null)
             {
                 VoiceSettings = null;
-                Sink.Publish(new VoiceSettingsEvent(++Seq, null));
+                Sink.Publish(new VoiceSettingsEvent(Sequence.Next(), null));
             }
 
             if (ConnectionState != null)
             {
                 ConnectionState = null;
-                Sink.Publish(new ConnectionStateEvent(++Seq, null));
+                Sink.Publish(new ConnectionStateEvent(Sequence.Next(), null));
             }
 
             var status = new AgentStatusDto(discordState, Status.User);
             if (status != Status)
             {
                 Status = status;
-                Sink.Publish(new AgentStatusEvent(++Seq, Status));
+                Sink.Publish(new AgentStatusEvent(Sequence.Next(), Status));
             }
         }
     }
@@ -610,7 +621,7 @@ public class CallStateTracker
 
         var channelId = Incoming.ChannelId;
         Incoming = null;
-        Sink.Publish(new IncomingCallEndedEvent(++Seq, channelId, reason));
+        Sink.Publish(new IncomingCallEndedEvent(Sequence.Next(), channelId, reason));
 
         // A ring that stopped while its call goes on (timed out, ignored) is now a call
         // going on without the user.
@@ -666,7 +677,7 @@ public class CallStateTracker
         }
 
         PublishedOngoing = signature;
-        Sink.Publish(new OngoingCallsEvent(++Seq, ongoing));
+        Sink.Publish(new OngoingCallsEvent(Sequence.Next(), ongoing));
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using DiscordAgent;
 using DiscordAgent.Auth;
 using DiscordAgent.Configuration;
 using DiscordAgent.Logging;
+using DiscordAgent.Pc;
 using DiscordAgent.Rpc;
 using DiscordAgent.State;
 using DiscordAgent.Transport;
@@ -58,7 +59,15 @@ if (args.Contains("--authorize", StringComparer.OrdinalIgnoreCase))
     return await AuthorizeCommand.RunAsync(authorizeHost.Services, CancellationToken.None);
 }
 
-var channelFlag = Array.FindIndex(args, a => a.Equals("--channel", StringComparison.OrdinalIgnoreCase));
+if (args.Contains("--list-outputs", StringComparer.OrdinalIgnoreCase))
+{
+    builder.Services.AddOptions<AudioOptions>()
+        .Bind(builder.Configuration.GetSection(AudioOptions.SectionName));
+    using var listHost = builder.Build();
+    return await ListOutputsCommand.RunAsync(listHost.Services);
+}
+
+var channelFlag =Array.FindIndex(args, a => a.Equals("--channel", StringComparison.OrdinalIgnoreCase));
 if (channelFlag >= 0 && channelFlag + 1 < args.Length)
 {
     using var channelHost = builder.Build();
@@ -74,9 +83,29 @@ if (!isOnlyInstance)
     return 1;
 }
 
+builder.Services.AddOptions<AudioOptions>()
+    .Bind(builder.Configuration.GetSection(AudioOptions.SectionName));
+
 builder.Services.AddSingleton<AgentEventBus>();
 builder.Services.AddSingleton<IAgentEventSink>(provider => provider.GetRequiredService<AgentEventBus>());
-builder.Services.AddSingleton<CallStateTracker>();
+
+// One seq and one lock across Discord, audio and media; see AgentSequence.
+builder.Services.AddSingleton<AgentSequence>();
+builder.Services.AddSingleton(provider => new CallStateTracker(
+    provider.GetRequiredService<IAgentEventSink>(),
+    provider.GetRequiredService<AgentSequence>()));
+builder.Services.AddSingleton<PcStateTracker>();
+builder.Services.AddSingleton<AgentSnapshot>();
+
+// The PC itself: master volume, outputs and mixer; what's playing in any app.
+builder.Services.AddSingleton<CoreAudioService>();
+builder.Services.AddSingleton<IAudioControl>(provider => provider.GetRequiredService<CoreAudioService>());
+builder.Services.AddHostedService(provider => provider.GetRequiredService<CoreAudioService>());
+builder.Services.AddSingleton<MediaSessionService>();
+builder.Services.AddSingleton<IMediaControl>(provider => provider.GetRequiredService<MediaSessionService>());
+builder.Services.AddHostedService(provider => provider.GetRequiredService<MediaSessionService>());
+builder.Services.AddSingleton<PcCommandHandler>();
+
 builder.Services.AddSingleton<KnownCallChannels>();
 builder.Services.AddSingleton<IDiscordAudioSessions, CoreAudioDiscordSessions>();
 builder.Services.AddSingleton<RingSilencer>();
