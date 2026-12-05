@@ -207,6 +207,37 @@ public class CallStateTrackerTests
         Assert.Single(tracker.Snapshot().State.Notifications!);
     }
 
+    [Fact]
+    public void AGifAttachedLaterFillsInItsNotification()
+    {
+        var (tracker, sink) = Create();
+        tracker.AddNotification(Message("1"));
+        tracker.AddNotification(Message("2"));
+        var gif = new MessageMediaDto("video", "https://images-ext-1.discordapp.net/external/y/cat.mp4", null, 498, 280, false);
+
+        Assert.True(tracker.FillNotificationMedia("1", new[] { gif }));
+
+        var kept = tracker.Snapshot().State.Notifications!;
+        Assert.Equal(new[] { "2", "1" }, kept.Select(n => n.MessageId));
+        Assert.Equal(gif, Assert.Single(kept[1].Media));
+        Assert.Equal(gif, Assert.Single(sink.Messages.OfType<NotificationEvent>().Last().Notification.Media));
+    }
+
+    [Fact]
+    public void MediaIsOnlyFilledInOnceAndOnlyForKnownMessages()
+    {
+        var (tracker, sink) = Create();
+        tracker.AddNotification(Message("1"));
+        var gif = new MessageMediaDto("video", "https://images-ext-1.discordapp.net/external/y/cat.mp4", null, null, null, false);
+
+        Assert.True(tracker.FillNotificationMedia("1", new[] { gif }));
+        Assert.False(tracker.FillNotificationMedia("1", new[] { gif }));
+        Assert.False(tracker.FillNotificationMedia("99", new[] { gif }));
+        Assert.False(tracker.FillNotificationMedia("1", Array.Empty<MessageMediaDto>()));
+
+        Assert.Equal(2, sink.Messages.OfType<NotificationEvent>().Count());
+    }
+
     private sealed class RecordingSink : IAgentEventSink
     {
         public List<AgentMessage> Messages { get; } = new();

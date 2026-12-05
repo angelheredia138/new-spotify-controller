@@ -84,6 +84,16 @@ public static class RpcEvents
     public const string MessageCreate = "MESSAGE_CREATE";
 
     /// <summary>
+    /// A message in the subscribed channel changed. Needs <c>messages.read</c>. Discord
+    /// sends a GIF picked from its picker as a bare link and attaches the GIF's embed a
+    /// moment later, when its servers have fetched it; this is when that embed arrives.
+    /// </summary>
+    public const string MessageUpdate = "MESSAGE_UPDATE";
+
+    /// <summary>The per-channel message events, which share <c>messages.read</c>.</summary>
+    public static readonly IReadOnlyList<string> Messages = new[] { MessageCreate, MessageUpdate };
+
+    /// <summary>
     /// Events that need no arguments and stay subscribed for the life of the connection.
     /// </summary>
     public static readonly IReadOnlyList<string> Passive = new[]

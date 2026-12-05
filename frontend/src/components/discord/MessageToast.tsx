@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { ImageOff, X } from "lucide-react";
 import type { DiscordMessageMedia, DiscordNotification } from "../../models/discord";
-import { TOAST_LEAVE_MS, splitCustomEmoji, toastDuration, toastText } from "../../utils/discordNotifications";
+import {
+  MEDIA_PREVIEW_TIMEOUT_MS,
+  TOAST_LEAVE_MS,
+  isAwaitingGif,
+  mediaNoun,
+  splitCustomEmoji,
+  toastDuration,
+  toastText,
+} from "../../utils/discordNotifications";
 import { DiscordAvatar } from "./DiscordAvatar";
 
 /** Props for the MessageToast component. */
@@ -74,12 +82,19 @@ export function MessageToast({ notification, isCompact = false, onDismiss }: Mes
                 </p>
               )}
 
+              {!first && isAwaitingGif(notification) && (
+                <div className={isCompact ? "mt-1.5" : "mt-2"}>
+                  <AwaitedGif placeholderClassName={isCompact ? "h-12" : "h-40"} />
+                </div>
+              )}
+
               {first && (
                 <div className={`relative w-fit max-w-full ${isCompact ? "mt-1.5" : "mt-2"}`}>
                   <ToastMedia
                     key={first.url}
                     media={first}
                     sizeClassName={isCompact ? "max-h-12" : "max-h-40"}
+                    placeholderClassName={isCompact ? "h-12" : "h-40"}
                     isRevealed={revealed}
                     onReveal={() => setRevealed(true)}
                   />
@@ -127,40 +142,103 @@ function ToastText({ text }: { text: string }) {
   );
 }
 
+/** "GIF failed to preview", in place of a picture that couldn't be shown. */
+function PreviewFailed({ noun }: { noun: string }) {
+  return (
+    <p className="flex w-fit items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-gray-400">
+      <ImageOff className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      {noun} failed to preview
+    </p>
+  );
+}
+
+/**
+ * The placeholder for a GIF sent as a bare link, while Discord fetches it. The toast
+ * fills in with the GIF when it arrives; if it hasn't within
+ * {@link MEDIA_PREVIEW_TIMEOUT_MS}, this says so.
+ */
+function AwaitedGif({ placeholderClassName }: { placeholderClassName: string }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setFailed(true), MEDIA_PREVIEW_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (failed) {
+    return <PreviewFailed noun="GIF" />;
+  }
+
+  return (
+    <div
+      className={`${placeholderClassName} max-w-full animate-pulse rounded-lg bg-white/10`}
+      style={{ aspectRatio: "4 / 3" }}
+      aria-label="Loading GIF"
+    />
+  );
+}
+
 /** Props for the ToastMedia component. */
 interface ToastMediaProps {
   media: DiscordMessageMedia;
   /** The height cap, e.g. "max-h-40". */
   sizeClassName: string;
+  /** The placeholder's height while loading, e.g. "h-40". */
+  placeholderClassName: string;
   isRevealed: boolean;
   onReveal: () => void;
 }
 
+/** Whether the picture has drawn its first frame yet. */
+type PreviewStatus = "loading" | "ready" | "failed";
+
 /**
  * The picture. Animated GIFs play as images; Tenor, Klipy and Giphy GIFs (MP4s) and
- * videos loop silently, the way Discord shows them. A video that won't play falls back
- * to its still, and anything that won't load at all is left out.
+ * videos loop silently, the way Discord shows them.
+ *
+ * It loads out of sight behind a placeholder and only appears once its first frame has
+ * decoded. If it fails, or hasn't drawn within {@link MEDIA_PREVIEW_TIMEOUT_MS}, the toast
+ * says "GIF failed to preview" instead of showing something broken or half-drawn.
  */
-function ToastMedia({ media, sizeClassName, isRevealed, onReveal }: ToastMediaProps) {
-  const [videoFailed, setVideoFailed] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
+function ToastMedia({ media, sizeClassName, placeholderClassName, isRevealed, onReveal }: ToastMediaProps) {
+  const [status, setStatus] = useState<PreviewStatus>("loading");
 
-  const hidden = media.isSpoiler && !isRevealed;
-  const className = `block ${sizeClassName} w-auto max-w-full rounded-lg bg-white/5 object-contain ${hidden ? "blur-xl" : ""}`;
-  const aspect = media.width && media.height ? `${media.width} / ${media.height}` : undefined;
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setStatus((current) => (current === "loading" ? "failed" : current)),
+      MEDIA_PREVIEW_TIMEOUT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, []);
 
-  const stillUrl = media.kind === "video" ? media.posterUrl : media.url;
-  const playVideo = media.kind === "video" && !videoFailed;
-  if (!playVideo && (!stillUrl || imageFailed)) {
-    return null;
+  const ready = () => setStatus((current) => (current === "failed" ? current : "ready"));
+  const fail = () => setStatus("failed");
+
+  if (status === "failed") {
+    return <PreviewFailed noun={mediaNoun(media)} />;
   }
+
+  const loading = status === "loading";
+  const hidden = media.isSpoiler && !isRevealed;
+  const aspect = media.width && media.height ? `${media.width} / ${media.height}` : "4 / 3";
+  // While loading, the element sits out of sight (still decoding) behind the placeholder.
+  const className = `block ${sizeClassName} w-auto max-w-full rounded-lg object-contain ${hidden ? "blur-xl" : ""} ${
+    loading ? "pointer-events-none absolute left-0 top-0 opacity-0" : ""
+  }`;
 
   return (
     <div className="relative overflow-hidden rounded-lg">
-      {playVideo ? (
+      {loading && (
+        <div
+          className={`${placeholderClassName} max-w-full animate-pulse rounded-lg bg-white/10`}
+          style={{ aspectRatio: aspect }}
+          aria-label={`Loading ${mediaNoun(media).toLowerCase()}`}
+        />
+      )}
+
+      {media.kind === "video" ? (
         <video
           src={media.url}
-          poster={media.posterUrl ?? undefined}
           className={className}
           style={{ aspectRatio: aspect }}
           autoPlay
@@ -168,16 +246,18 @@ function ToastMedia({ media, sizeClassName, isRevealed, onReveal }: ToastMediaPr
           muted
           playsInline
           disablePictureInPicture
-          onError={() => setVideoFailed(true)}
+          onLoadedData={ready}
+          onError={fail}
         />
       ) : (
         <img
-          src={stillUrl ?? undefined}
+          src={media.url}
           alt=""
           className={className}
           style={{ aspectRatio: aspect }}
           draggable={false}
-          onError={() => setImageFailed(true)}
+          onLoad={ready}
+          onError={fail}
         />
       )}
 

@@ -1,4 +1,4 @@
-import type { DiscordNotification } from "../models/discord";
+import type { DiscordMessageMedia, DiscordNotification } from "../models/discord";
 
 /** At most this many toasts at once; a new one pushes the oldest out. */
 export const MAX_TOASTS = 3;
@@ -8,6 +8,34 @@ export const TOAST_MS = 4_000;
 
 /** How long a toast with an image, GIF or video stays up: there is more to look at. */
 export const MEDIA_TOAST_MS = 6_000;
+
+/**
+ * How long a toast's picture may take to show its first frame. Past this it is called
+ * failed, rather than popping in late or half-drawn.
+ */
+export const MEDIA_PREVIEW_TIMEOUT_MS = 5_000;
+
+/** GIF hosts Discord embeds; their "GIFs" arrive as MP4 videos. */
+const GIF_HOSTS = /(^|\.)(tenor\.com|giphy\.com|klipy\.com)$/i;
+
+/**
+ * What to call a picture in "… failed to preview": "GIF" for GIF files and the GIF
+ * hosts' videos, otherwise "Video" or "Image".
+ */
+export function mediaNoun(media: DiscordMessageMedia): "GIF" | "Video" | "Image" {
+  let host = "";
+  let path = media.url;
+  try {
+    const url = new URL(media.url);
+    host = url.hostname;
+    path = url.pathname;
+  } catch {
+    // Not a URL we can read; judge by the text alone.
+  }
+
+  if (GIF_HOSTS.test(host) || /\.gif$/i.test(path)) return "GIF";
+  return media.kind === "video" ? "Video" : "Image";
+}
 
 /** How long a toast takes to fade and fold away. Matches `.toast-leave` in index.css. */
 export const TOAST_LEAVE_MS = 300;
@@ -56,15 +84,24 @@ export function updateToastFeed(
     return isLive ? { seen: notifications.map((n) => n.id), toasts: [] } : feed;
   }
 
+  // A toast on screen whose message gained media since (a GIF Discord attached after
+  // sending its bare link) fills in where it is.
+  const latest = new Map(notifications.map((n) => [n.id, n]));
+  const toasts = feed.toasts.map((t) => {
+    const now = latest.get(t.id);
+    return now && now.media.length !== t.media.length ? now : t;
+  });
+  const filled = toasts.some((t, i) => t !== feed.toasts[i]);
+
   const seen = new Set(feed.seen);
   const fresh = notifications.filter((n) => !seen.has(n.id));
   if (fresh.length === 0) {
-    return feed;
+    return filled ? { ...feed, toasts } : feed;
   }
 
   return {
     seen: [...fresh.map((n) => n.id), ...feed.seen].slice(0, MAX_SEEN),
-    toasts: [...fresh, ...feed.toasts].slice(0, MAX_TOASTS),
+    toasts: [...fresh, ...toasts].slice(0, MAX_TOASTS),
   };
 }
 
@@ -77,7 +114,25 @@ export function dismissToast(feed: ToastFeed, id: string): ToastFeed {
 
 /** How long a toast stays up. */
 export function toastDuration(notification: DiscordNotification): number {
-  return notification.media.length > 0 ? MEDIA_TOAST_MS : TOAST_MS;
+  return notification.media.length > 0 || isAwaitingGif(notification) ? MEDIA_TOAST_MS : TOAST_MS;
+}
+
+/**
+ * Whether a message is a bare GIF-host link whose GIF hasn't arrived yet. Discord sends
+ * a GIF from its picker as just the link, and attaches the GIF a moment later; until
+ * then the toast shows a placeholder rather than the URL.
+ */
+export function isAwaitingGif(notification: DiscordNotification): boolean {
+  if (notification.media.length > 0) return false;
+
+  const body = notification.body.trim().replace(/^<(.*)>$/, "$1");
+  if (!/^https?:\/\/\S+$/.test(body)) return false;
+
+  try {
+    return GIF_HOSTS.test(new URL(body).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -87,7 +142,7 @@ export function toastDuration(notification: DiscordNotification): number {
 export function toastText(notification: DiscordNotification): string {
   const body = notification.body.trim();
   const isBareLink = /^<?https?:\/\/\S+>?$/.test(body);
-  return isBareLink && notification.media.length > 0 ? "" : body;
+  return isBareLink && (notification.media.length > 0 || isAwaitingGif(notification)) ? "" : body;
 }
 
 /** A run of text, or one of Discord's custom emoji. */

@@ -281,6 +281,39 @@ public class RpcPayloadsTests
     }
 
     [Fact]
+    public void AMessageUpdateCarryingAGifEmbedGivesItsMedia()
+    {
+        var update = RpcPayloads.TryParseMessageMediaUpdate(Parse("""
+        {
+          "channel_id": "1",
+          "message": {
+            "id": "2", "type": 0, "content": "https://klipy.com/gifs/cat-123",
+            "author": { "id": "3", "username": "friend" },
+            "embeds": [ {
+              "type": "gifv",
+              "url": "https://klipy.com/gifs/cat-123",
+              "video": { "url": "https://static.klipy.com/ii/a/cat.mp4", "proxy_url": "https://images-ext-1.discordapp.net/external/y/cat.mp4", "width": 498, "height": 280 }
+            } ]
+          }
+        }
+        """));
+
+        Assert.NotNull(update);
+        Assert.Equal("2", update!.Value.MessageId);
+        var gif = Assert.Single(update.Value.Media);
+        Assert.Equal("video", gif.Kind);
+        Assert.Equal("https://images-ext-1.discordapp.net/external/y/cat.mp4", gif.Url);
+    }
+
+    [Fact]
+    public void AMessageUpdateWithoutMediaGivesNothing()
+    {
+        Assert.Null(RpcPayloads.TryParseMessageMediaUpdate(Parse("""
+        { "channel_id": "1", "message": { "id": "2", "type": 0, "content": "edited text", "embeds": [] } }
+        """)));
+    }
+
+    [Fact]
     public void LinkEmbedsShowTheirPreviewImage()
     {
         var media = RpcPayloads.ParseMedia(Parse("""

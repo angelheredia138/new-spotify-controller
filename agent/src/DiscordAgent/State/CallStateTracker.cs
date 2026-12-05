@@ -191,6 +191,31 @@ public class CallStateTracker
     }
 
     /// <summary>
+    /// Gives a recent message notification the media it arrived without, once Discord has
+    /// attached it (a GIF from the picker is sent as a bare link first). The Pi replaces
+    /// the notification by message ID, so the toast fills in where it is.
+    /// </summary>
+    /// <param name="messageId">The message.</param>
+    /// <param name="media">Its media now.</param>
+    /// <returns>True if a notification without media was filled in.</returns>
+    public bool FillNotificationMedia(string messageId, IReadOnlyList<MessageMediaDto> media)
+    {
+        lock (Gate)
+        {
+            var index = Notifications.FindIndex(n => n.MessageId == messageId);
+            if (index < 0 || media.Count == 0 || Notifications[index].Media.Count > 0)
+            {
+                return false;
+            }
+
+            var filled = Notifications[index] with { Media = media };
+            Notifications[index] = filled;
+            Sink.Publish(new NotificationEvent(Sequence.Next(), filled));
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Sets the Discord client status.
     /// </summary>
     /// <param name="discordState">One of <see cref="DiscordClientStates"/>.</param>

@@ -446,6 +446,10 @@ public class DiscordSessionService : BackgroundService
                 await HandleMessageCreatedAsync(client, evt, cancellationToken);
                 break;
 
+            case RpcEvents.MessageUpdate:
+                HandleMessageUpdated(evt);
+                break;
+
             case RpcEvents.SpeakingStart:
             case RpcEvents.SpeakingStop:
                 if (RpcPayloads.ParseUserId(evt.Data) is { } speakerId && EventChannel(evt) == Tracker.CurrentChannelId)
@@ -577,6 +581,22 @@ public class DiscordSessionService : BackgroundService
                 message.ChannelId,
                 message.Media.Count);
         }
+    }
+
+    /// <summary>
+    /// A message in a watched channel changed. The one change worth passing on: a message
+    /// shown without media (a GIF sent as a bare link) now has its GIF attached.
+    /// </summary>
+    private void HandleMessageUpdated(RpcEvent evt)
+    {
+        if (!Options.ForwardMessageNotifications
+            || RpcPayloads.TryParseMessageMediaUpdate(evt.Data) is not { } update
+            || !Tracker.FillNotificationMedia(update.MessageId, update.Media))
+        {
+            return;
+        }
+
+        Logger.LogInformation("Message {Message} got its media ({MediaCount})", update.MessageId, update.Media.Count);
     }
 
     /// <summary>
@@ -878,7 +898,8 @@ public class DiscordSessionService : BackgroundService
     /// <summary>
     /// The per-channel subscriptions the tracker's state calls for: channel → events, and
     /// which of those channels are idle known ones. Every watched channel also gets
-    /// <c>MESSAGE_CREATE</c>, unless forwarding is off or Discord refused it.
+    /// <c>MESSAGE_CREATE</c> and <c>MESSAGE_UPDATE</c>, unless forwarding is off or Discord
+    /// refused them.
     /// </summary>
     private (Dictionary<string, IReadOnlyList<string>> Desired, HashSet<string> Idle) DesiredWatches(string? joiningChannelId)
     {
@@ -912,7 +933,7 @@ public class DiscordSessionService : BackgroundService
         {
             foreach (var channelId in desired.Keys.ToList())
             {
-                desired[channelId] = desired[channelId].Append(RpcEvents.MessageCreate).ToList();
+                desired[channelId] = desired[channelId].Concat(RpcEvents.Messages).ToList();
             }
         }
 
@@ -932,7 +953,8 @@ public class DiscordSessionService : BackgroundService
     {
         foreach (var evt in events.Where(e => !have.Contains(e)).ToList())
         {
-            if (evt == RpcEvents.MessageCreate && (MessageEventsRefused || MessageRefusedChannels.Contains(channelId)))
+            var isMessageEvent = RpcEvents.Messages.Contains(evt);
+            if (isMessageEvent && (MessageEventsRefused || MessageRefusedChannels.Contains(channelId)))
             {
                 continue;
             }
@@ -942,7 +964,7 @@ public class DiscordSessionService : BackgroundService
                 await client.SubscribeAsync(evt, channelId, cancellationToken);
                 have.Add(evt);
             }
-            catch (DiscordRpcException ex) when (evt == RpcEvents.MessageCreate && ex.Code == DiscordRpcException.NotAuthenticatedCode)
+            catch (DiscordRpcException ex) when (isMessageEvent && ex.Code == DiscordRpcException.NotAuthenticatedCode)
             {
                 // Once per connection, not once per channel per sync.
                 MessageEventsRefused = true;
@@ -952,7 +974,7 @@ public class DiscordSessionService : BackgroundService
             }
             catch (DiscordRpcException ex)
             {
-                if (evt == RpcEvents.MessageCreate)
+                if (isMessageEvent)
                 {
                     MessageRefusedChannels.Add(channelId);
                 }

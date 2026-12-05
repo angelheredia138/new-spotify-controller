@@ -285,6 +285,27 @@ public static class RpcPayloads
     }
 
     /// <summary>
+    /// Reads a <c>MESSAGE_UPDATE</c> for the media a message has now: a GIF picked from
+    /// Discord's picker is sent as a bare link, and its embed arrives in an update once
+    /// Discord's servers have fetched it.
+    /// </summary>
+    /// <param name="data">The payload: <c>channel_id</c> and <c>message</c>.</param>
+    /// <returns>The message's ID and its media, or null when it has none or isn't readable.</returns>
+    public static (string MessageId, IReadOnlyList<MessageMediaDto> Media)? TryParseMessageMediaUpdate(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("message", out var message)
+            || message.ValueKind != JsonValueKind.Object
+            || GetString(message, "id") is not { } messageId)
+        {
+            return null;
+        }
+
+        var media = ParseMedia(message);
+        return media.Count == 0 ? null : (messageId, media);
+    }
+
+    /// <summary>
     /// Makes a message's raw text readable: <c>&lt;@id&gt;</c> becomes <c>@name</c> (from
     /// the message's <c>mentions</c>), and channel and role mentions become <c>#channel</c>
     /// and <c>@role</c>. Custom emoji stay as <c>&lt;:name:id&gt;</c>: the kiosk draws them

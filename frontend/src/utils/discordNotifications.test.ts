@@ -1,12 +1,14 @@
 import { describe, it, expect } from "vitest";
-import type { DiscordNotification } from "../models/discord";
+import type { DiscordMessageMedia, DiscordNotification } from "../models/discord";
 import {
+  mediaNoun,
   MAX_TOASTS,
   MEDIA_TOAST_MS,
   splitCustomEmoji,
   TOAST_MS,
   dismissToast,
   emptyToastFeed,
+  isAwaitingGif,
   toastDuration,
   toastText,
   updateToastFeed,
@@ -102,7 +104,8 @@ describe("toast content", () => {
     const link = "https://tenor.com/view/cat-gif-123";
 
     expect(toastText(message("a", { body: link, media: [gif] }))).toBe("");
-    expect(toastText(message("a", { body: link }))).toBe(link);
+    // An ordinary link with nothing to show stays; a GIF-host link waits for its GIF.
+    expect(toastText(message("a", { body: "https://example.com/page" }))).toBe("https://example.com/page");
     expect(toastText(message("a", { body: `look ${link}`, media: [gif] }))).toBe(`look ${link}`);
   });
 });
@@ -120,5 +123,66 @@ describe("splitCustomEmoji", () => {
 
   it("leaves plain text and Unicode emoji alone", () => {
     expect(splitCustomEmoji("hello 😂")).toEqual([{ text: "hello 😂" }]);
+  });
+});
+
+describe("mediaNoun", () => {
+  function media(url: string, kind: DiscordMessageMedia["kind"]): DiscordMessageMedia {
+    return { kind, url, posterUrl: null, width: null, height: null, isSpoiler: false };
+  }
+
+  it("calls the GIF hosts' videos GIFs", () => {
+    expect(mediaNoun(media("https://media.tenor.com/abc/AAAPo/cat.mp4", "video"))).toBe("GIF");
+    expect(mediaNoun(media("https://static.klipy.com/ii/x/y.mp4", "video"))).toBe("GIF");
+    expect(mediaNoun(media("https://media2.giphy.com/media/z/giphy.mp4", "video"))).toBe("GIF");
+  });
+
+  it("calls .gif files GIFs, ignoring the query", () => {
+    expect(mediaNoun(media("https://media.discordapp.net/attachments/1/2/dance.gif?ex=1", "image"))).toBe("GIF");
+  });
+
+  it("calls the rest videos or images", () => {
+    expect(mediaNoun(media("https://cdn.discordapp.com/attachments/1/2/clip.mp4", "video"))).toBe("Video");
+    expect(mediaNoun(media("https://media.discordapp.net/attachments/1/2/photo.png", "image"))).toBe("Image");
+  });
+
+  it("doesn't mistake a lookalike host", () => {
+    expect(mediaNoun(media("https://nottenor.com/x.mp4", "video"))).toBe("Video");
+  });
+});
+
+describe("a GIF Discord attaches after sending its link", () => {
+  const link = (id: string) => message(id, { body: "https://klipy.com/gifs/cat-123" });
+
+  it("is awaited only for a bare GIF-host link with no media yet", () => {
+    expect(isAwaitingGif(link("1"))).toBe(true);
+    expect(isAwaitingGif(message("1", { body: "<https://tenor.com/view/cat-gif-123>" }))).toBe(true);
+    expect(isAwaitingGif(message("1", { body: "https://klipy.com/gifs/cat-123", media: [gif] }))).toBe(false);
+    expect(isAwaitingGif(message("1", { body: "look https://klipy.com/gifs/cat-123" }))).toBe(false);
+    expect(isAwaitingGif(message("1", { body: "https://example.com/cat" }))).toBe(false);
+  });
+
+  it("hides the link and stays up as long as a picture would", () => {
+    expect(toastText(link("1"))).toBe("");
+    expect(toastDuration(link("1"))).toBe(MEDIA_TOAST_MS);
+  });
+
+  it("fills in the toast where it is when the GIF arrives", () => {
+    let feed = updateToastFeed(emptyToastFeed, [], true);
+    feed = updateToastFeed(feed, [link("1")], true);
+    feed = updateToastFeed(feed, [message("2"), link("1")], true);
+
+    const withGif = { ...link("1"), media: [gif] };
+    feed = updateToastFeed(feed, [withGif, message("2")], true);
+
+    expect(feed.toasts.map((t) => t.id)).toEqual(["2", "1"]);
+    expect(feed.toasts[1].media).toEqual([gif]);
+  });
+
+  it("leaves the feed alone when nothing changed", () => {
+    let feed = updateToastFeed(emptyToastFeed, [], true);
+    feed = updateToastFeed(feed, [link("1")], true);
+
+    expect(updateToastFeed(feed, [{ ...link("1") }], true)).toBe(feed);
   });
 });
