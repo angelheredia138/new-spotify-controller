@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Options;
+using SpotifyController.Api.Infrastructure;
 using SpotifyController.Api.Models;
 using SpotifyController.Api.Session;
 using SpotifyController.Core.Configuration;
@@ -171,7 +172,7 @@ public class DiscordController : ControllerBase
             return NoSessionResult();
         }
 
-        if (!IsAllowedOrigin())
+        if (!AgentEndpoints.IsAllowedOrigin(Request, Environment))
         {
             Logger.LogWarning("Rejected a Discord event stream from origin {Origin}", Request.Headers.Origin.ToString());
             return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse { Error = "Origin not allowed." });
@@ -179,26 +180,11 @@ public class DiscordController : ControllerBase
 
         using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
         using var subscription = StateStream.Subscribe();
+
         // Ends on shutdown too: an open stream would otherwise hold the host for its full
         // shutdown timeout on every restart.
         using var relay = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Lifetime.ApplicationStopping);
-
-        var receive = WaitForCloseAsync(socket, relay.Token);
-        var send = RelayStateAsync(socket, subscription, relay.Token);
-
-        await Task.WhenAny(receive, send);
-        await relay.CancelAsync();
-
-        try
-        {
-            await Task.WhenAll(receive, send);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException)
-        {
-            // The browser went away; nothing to report.
-        }
-
-        await TryCloseAsync(socket);
+        await AgentEndpoints.RelayAsync(socket, subscription.Updates, SerializerOptions, relay.Token, Logger);
         return new EmptyResult();
     }
 
@@ -321,90 +307,9 @@ public class DiscordController : ControllerBase
     }
 
     /// <summary>
-    /// Whether the request carries a live session. Discord control reveals and changes
-    /// who the user is talking to, so it sits behind the same login as Spotify.
+    /// Whether the request carries a live session; see <see cref="AgentEndpoints.HasSession"/>.
     /// </summary>
-    private bool HasSession()
-    {
-        if (!Options.RequireSpotifySession)
-        {
-            return true;
-        }
-
-        var sessionId = SessionCookies.Read(Request);
-        return sessionId != null && SessionManager.GetTokens(sessionId) != null;
-    }
-
-    /// <summary>
-    /// Blocks cross-site pages from opening the event stream. The session cookie is
-    /// SameSite=Lax, which already keeps it off cross-site WebSocket handshakes; this is
-    /// the second lock on the same door.
-    /// </summary>
-    private bool IsAllowedOrigin()
-    {
-        var origin = Request.Headers.Origin.ToString();
-        if (string.IsNullOrEmpty(origin))
-        {
-            return true;
-        }
-
-        if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
-        {
-            return false;
-        }
-
-        if (string.Equals(originUri.Authority, Request.Host.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        // The Vite dev server, matching the development CORS policy.
-        return Environment.IsDevelopment()
-               && originUri.Authority is "127.0.0.1:5173" or "localhost:5173";
-    }
-
-    private async Task RelayStateAsync(WebSocket socket, IDiscordStateSubscription subscription, CancellationToken cancellationToken)
-    {
-        await foreach (var state in subscription.Updates.ReadAllAsync(cancellationToken))
-        {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(new { Type = "state", State = state }, SerializerOptions);
-            await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, cancellationToken);
-        }
-    }
-
-    /// <summary>
-    /// Reads and discards until the browser closes; the stream is one-way.
-    /// </summary>
-    private static async Task WaitForCloseAsync(WebSocket socket, CancellationToken cancellationToken)
-    {
-        var buffer = new byte[1024];
-        while (socket.State == WebSocketState.Open)
-        {
-            var result = await socket.ReceiveAsync(buffer, cancellationToken);
-            if (result.MessageType == WebSocketMessageType.Close)
-            {
-                return;
-            }
-        }
-    }
-
-    private async Task TryCloseAsync(WebSocket socket)
-    {
-        if (socket.State is not (WebSocketState.Open or WebSocketState.CloseReceived))
-        {
-            return;
-        }
-
-        try
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closing", timeout.Token);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogDebug(ex, "Could not close the Discord event stream cleanly");
-        }
-    }
+    private bool HasSession() => AgentEndpoints.HasSession(Request, SessionManager, Options.RequireSpotifySession);
 
     private IActionResult NoSessionResult()
     {

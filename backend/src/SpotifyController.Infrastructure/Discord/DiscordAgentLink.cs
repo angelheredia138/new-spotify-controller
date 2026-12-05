@@ -30,7 +30,7 @@ public interface IAgentCommandSender
 
 /// <summary>
 /// The Pi's end of the agent link. The agent dials in; this accepts it, correlates
-/// command responses by ID, feeds events into the <see cref="DiscordStateStore"/>, and
+/// command responses by ID, feeds events into the <see cref="AgentStateStore"/>, and
 /// pings to detect an agent that has silently gone away.
 /// <para>
 /// Silence is the one failure the socket itself will not report: a PC that goes to
@@ -40,7 +40,7 @@ public interface IAgentCommandSender
 /// </summary>
 public sealed class DiscordAgentLink : IDiscordAgentLink, IAgentCommandSender
 {
-    private readonly DiscordStateStore Store;
+    private readonly AgentStateStore Store;
     private readonly DiscordAgentOptions Options;
     private readonly TimeProvider Clock;
     private readonly ILogger<DiscordAgentLink> Logger;
@@ -55,7 +55,7 @@ public sealed class DiscordAgentLink : IDiscordAgentLink, IAgentCommandSender
     /// <param name="logger">The logger instance.</param>
     /// <param name="timeProvider">The time provider; defaults to the system clock.</param>
     public DiscordAgentLink(
-        DiscordStateStore store,
+        AgentStateStore store,
         IOptions<DiscordAgentOptions> options,
         ILogger<DiscordAgentLink> logger,
         TimeProvider? timeProvider = null)
@@ -387,6 +387,8 @@ public sealed class DiscordAgentLink : IDiscordAgentLink, IAgentCommandSender
                         AgentProtocol.IncomingCallEndedType => root.Deserialize<IncomingCallEndedEvent>(AgentProtocol.JsonOptions),
                         AgentProtocol.OngoingCallsType => root.Deserialize<OngoingCallsEvent>(AgentProtocol.JsonOptions),
                         AgentProtocol.NotificationType => root.Deserialize<NotificationEvent>(AgentProtocol.JsonOptions),
+                        AgentProtocol.AudioStateType => root.Deserialize<AudioStateEvent>(AgentProtocol.JsonOptions),
+                        AgentProtocol.MediaStateType => root.Deserialize<MediaStateEvent>(AgentProtocol.JsonOptions),
                         _ => null
                     };
 

@@ -92,13 +92,18 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        // One store and one link: the agent connection is a single shared resource.
-        services.AddSingleton<DiscordStateStore>();
-        services.AddSingleton<IDiscordStateStream>(provider => provider.GetRequiredService<DiscordStateStore>());
+        // One store and one link: the agent connection is a single shared resource,
+        // carrying both Discord and the PC's own state.
+        services.AddSingleton<AgentStateStore>();
+        services.AddSingleton<IDiscordStateStream>(provider => provider.GetRequiredService<AgentStateStore>());
         services.AddSingleton<DiscordAgentLink>();
         services.AddSingleton<IDiscordAgentLink>(provider => provider.GetRequiredService<DiscordAgentLink>());
         services.AddSingleton<IAgentCommandSender>(provider => provider.GetRequiredService<DiscordAgentLink>());
         services.AddSingleton<IDiscordService, DiscordService>();
+
+        // The PC itself (audio, media) rides the same agent link and store.
+        services.AddSingleton<IPcStateStream>(provider => provider.GetRequiredService<AgentStateStore>());
+        services.AddSingleton<IPcService, PcService>();
 
         return services;
     }

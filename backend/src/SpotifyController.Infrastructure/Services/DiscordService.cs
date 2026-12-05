@@ -18,7 +18,7 @@ public class DiscordService : IDiscordService
     /// </summary>
     public const int MaxUserVolume = 200;
 
-    private readonly DiscordStateStore Store;
+    private readonly AgentStateStore Store;
     private readonly IAgentCommandSender Agent;
     private readonly DiscordAgentOptions Options;
 
@@ -28,7 +28,7 @@ public class DiscordService : IDiscordService
     /// <param name="store">The state store.</param>
     /// <param name="agent">The agent command sender.</param>
     /// <param name="options">The Discord agent options.</param>
-    public DiscordService(DiscordStateStore store, IAgentCommandSender agent, IOptions<DiscordAgentOptions> options)
+    public DiscordService(AgentStateStore store, IAgentCommandSender agent, IOptions<DiscordAgentOptions> options)
     {
         Store = store;
         Agent = agent;
@@ -57,7 +57,7 @@ public class DiscordService : IDiscordService
 
         return error.Code switch
         {
-            AgentErrorCodes.DiscordUnavailable => DiscordStateStore.ParseClientState(error.DiscordState) switch
+            AgentErrorCodes.DiscordUnavailable => AgentStateStore.ParseClientState(error.DiscordState) switch
             {
                 DiscordClientState.NotRunning => new DiscordAgentException(
                     DiscordFailureKind.DiscordNotRunning, "Discord is not running on the PC."),
@@ -86,7 +86,7 @@ public class DiscordService : IDiscordService
     /// <inheritdoc />
     public Task<DiscordStateResponse> GetStateAsync(CancellationToken cancellationToken)
     {
-        return Task.FromResult(Store.GetState());
+        return Task.FromResult(Store.GetDiscordState());
     }
 
     /// <inheritdoc />

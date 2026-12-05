@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using SpotifyController.Core.Configuration;
@@ -7,7 +8,7 @@ using SpotifyController.Core.Models;
 namespace SpotifyController.Infrastructure.Discord;
 
 /// <summary>
-/// What <see cref="DiscordStateStore.Apply"/> did with a message.
+/// What <see cref="AgentStateStore.Apply"/> did with a message.
 /// </summary>
 public enum ApplyResult
 {
@@ -26,7 +27,12 @@ public enum ApplyResult
 
 /// <summary>
 /// The Pi's copy of the agent's state, and the source of every
-/// <see cref="DiscordStateResponse"/>.
+/// <see cref="DiscordStateResponse"/> and <see cref="PcStateResponse"/>.
+/// <para>
+/// Discord and the PC are two views of one agent state with one seq, so one ordering
+/// check covers both. Each view is pushed to its own subscribers, and only when its half
+/// of the state changed: a volume drag doesn't resend the Discord call.
+/// </para>
 /// <para>
 /// The ordering guarantee (audit P1-8) lives here. Each agent event carries a seq; an
 /// event at or below the last applied seq is discarded, and so is a snapshot older than
@@ -38,10 +44,14 @@ public enum ApplyResult
 /// that cannot be trusted at all — a ringing call, who is speaking — are cleared.
 /// </para>
 /// </summary>
-public class DiscordStateStore : IDiscordStateStream
+public class AgentStateStore : IDiscordStateStream, IPcStateStream
 {
+    /// <summary>Where the kiosk loads the PC's media artwork from.</summary>
+    public const string ArtworkPath = "/api/pc/media/artwork";
+
     private readonly object Gate = new();
-    private readonly List<Subscription> Subscribers = new();
+    private readonly List<Subscription<DiscordStateResponse>> DiscordSubscribers = new();
+    private readonly List<Subscription<PcStateResponse>> PcSubscribers = new();
     private readonly TimeProvider Clock;
 
     private string? InstanceId;
@@ -50,13 +60,15 @@ public class DiscordStateStore : IDiscordStateStream
     private bool Synced;
     private DiscordAgentLinkState Link;
     private DateTimeOffset? LastSeenAt;
+    private byte[]? Artwork;
+    private string? ArtworkVersion;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="DiscordStateStore"/> class.
+    /// Initializes a new instance of the <see cref="AgentStateStore"/> class.
     /// </summary>
     /// <param name="options">The Discord agent options.</param>
     /// <param name="timeProvider">The time provider; defaults to the system clock.</param>
-    public DiscordStateStore(IOptions<DiscordAgentOptions> options, TimeProvider? timeProvider = null)
+    public AgentStateStore(IOptions<DiscordAgentOptions> options, TimeProvider? timeProvider = null)
     {
         Clock = timeProvider ?? TimeProvider.System;
         Link = options.Value.Enabled ? DiscordAgentLinkState.Offline : DiscordAgentLinkState.Disabled;
@@ -77,14 +89,39 @@ public class DiscordStateStore : IDiscordStateStream
     }
 
     /// <summary>
-    /// Builds the current state.
+    /// Builds the current Discord state.
     /// </summary>
     /// <returns>The state.</returns>
-    public DiscordStateResponse GetState()
+    public DiscordStateResponse GetDiscordState()
     {
         lock (Gate)
         {
             return BuildLocked();
+        }
+    }
+
+    /// <summary>
+    /// Builds the current PC state.
+    /// </summary>
+    /// <returns>The state.</returns>
+    public PcStateResponse GetPcState()
+    {
+        lock (Gate)
+        {
+            return BuildPcLocked();
+        }
+    }
+
+    /// <summary>
+    /// The current media artwork.
+    /// </summary>
+    /// <param name="version">The version from the artwork URL.</param>
+    /// <returns>The JPEG, or null if there is none at that version.</returns>
+    public byte[]? GetArtwork(string? version)
+    {
+        lock (Gate)
+        {
+            return Artwork != null && version == ArtworkVersion ? Artwork : null;
         }
     }
 
@@ -109,7 +146,8 @@ public class DiscordStateStore : IDiscordStateStream
                     LastSeq = snapshot.Seq;
                     State = snapshot.State;
                     Synced = true;
-                    PublishLocked();
+                    UpdateArtworkLocked(State.Pc?.Media);
+                    PublishLocked(discord: true, pc: true);
                     return ApplyResult.Applied;
 
                 case AgentEvent evt:
@@ -126,7 +164,14 @@ public class DiscordStateStore : IDiscordStateStream
                     var gap = evt.Seq > LastSeq + 1;
                     LastSeq = evt.Seq;
                     State = Fold(State, evt);
-                    PublishLocked();
+
+                    var isPc = evt is AudioStateEvent or MediaStateEvent;
+                    if (evt is MediaStateEvent media)
+                    {
+                        UpdateArtworkLocked(media.Media);
+                    }
+
+                    PublishLocked(discord: !isPc, pc: isPc);
                     return gap ? ApplyResult.ResyncRequired : ApplyResult.Applied;
 
                 default:
@@ -157,6 +202,8 @@ public class DiscordStateStore : IDiscordStateStream
             {
                 State = State with
                 {
+                    // Whatever was playing can't be trusted once the PC stops answering.
+                    Pc = State.Pc == null ? null : State.Pc with { Media = null },
                     IncomingCall = null,
                     OngoingCalls = null,
                     Call = State.Call == null
@@ -168,7 +215,7 @@ public class DiscordStateStore : IDiscordStateStream
                 };
             }
 
-            PublishLocked();
+            PublishLocked(discord: true, pc: true);
         }
     }
 
@@ -188,35 +235,118 @@ public class DiscordStateStore : IDiscordStateStream
     {
         lock (Gate)
         {
-            var subscription = new Subscription(this);
-            Subscribers.Add(subscription);
+            var subscription = new Subscription<DiscordStateResponse>(this, DiscordSubscribers);
+            DiscordSubscribers.Add(subscription);
             subscription.Channel.Writer.TryWrite(BuildLocked());
             return subscription;
         }
     }
 
-    private void Unsubscribe(Subscription subscription)
+    /// <inheritdoc />
+    IPcStateSubscription IPcStateStream.Subscribe()
     {
         lock (Gate)
         {
-            Subscribers.Remove(subscription);
+            var subscription = new Subscription<PcStateResponse>(this, PcSubscribers);
+            PcSubscribers.Add(subscription);
+            subscription.Channel.Writer.TryWrite(BuildPcLocked());
+            return subscription;
+        }
+    }
+
+    private void Unsubscribe<T>(Subscription<T> subscription, List<Subscription<T>> list)
+    {
+        lock (Gate)
+        {
+            list.Remove(subscription);
         }
 
         subscription.Channel.Writer.TryComplete();
     }
 
-    private void PublishLocked()
+    private void PublishLocked(bool discord, bool pc)
     {
-        if (Subscribers.Count == 0)
+        if (discord && DiscordSubscribers.Count > 0)
         {
+            var state = BuildLocked();
+            foreach (var subscriber in DiscordSubscribers)
+            {
+                subscriber.Channel.Writer.TryWrite(state);
+            }
+        }
+
+        if (pc && PcSubscribers.Count > 0)
+        {
+            var state = BuildPcLocked();
+            foreach (var subscriber in PcSubscribers)
+            {
+                subscriber.Channel.Writer.TryWrite(state);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Keeps the artwork's bytes here rather than in the state the kiosk receives, and
+    /// gives it a version from its content: the URL changes exactly when the picture does.
+    /// </summary>
+    private void UpdateArtworkLocked(MediaStateDto? media)
+    {
+        if (media?.ArtworkJpeg == null)
+        {
+            Artwork = null;
+            ArtworkVersion = null;
             return;
         }
 
-        var state = BuildLocked();
-        foreach (var subscriber in Subscribers)
+        try
         {
-            subscriber.Channel.Writer.TryWrite(state);
+            var bytes = Convert.FromBase64String(media.ArtworkJpeg);
+            Artwork = bytes;
+            ArtworkVersion = Convert.ToHexString(SHA256.HashData(bytes), 0, 8).ToLowerInvariant();
         }
+        catch (FormatException)
+        {
+            Artwork = null;
+            ArtworkVersion = null;
+        }
+    }
+
+    private PcStateResponse BuildPcLocked()
+    {
+        var live = Link == DiscordAgentLinkState.Connected && Synced;
+        var audio = State?.Pc?.Audio;
+        var media = live ? State?.Pc?.Media : null;
+
+        return new PcStateResponse
+        {
+            Agent = new PcAgentStatus { Link = Link, LastSeenAt = LastSeenAt },
+            IsStale = !live,
+            Audio = audio == null ? null : new PcAudio
+            {
+                Outputs = audio.Outputs.Select(o => new PcAudioOutput
+                {
+                    Id = o.Id,
+                    Name = o.Name,
+                    Label = o.Label,
+                    IsDefault = o.IsDefault
+                }).ToList(),
+                Volume = audio.Volume,
+                IsMuted = audio.Muted
+            },
+            Media = media == null ? null : new PcMedia
+            {
+                AppName = media.AppName,
+                Title = media.Title,
+                Artist = media.Artist,
+                AlbumTitle = media.AlbumTitle,
+                IsPlaying = media.IsPlaying,
+                CanPlayPause = media.CanPlayPause,
+                CanNext = media.CanNext,
+                CanPrevious = media.CanPrevious,
+                IsSpotify = media.IsSpotify,
+                ArtworkUrl = ArtworkVersion == null ? null : $"{ArtworkPath}?v={ArtworkVersion}"
+            }
+        };
     }
 
     private static AgentStateDto Fold(AgentStateDto state, AgentEvent evt)
@@ -240,6 +370,8 @@ public class DiscordStateStore : IDiscordStateStream
             IncomingCallEndedEvent ended when state.IncomingCall?.ChannelId == ended.ChannelId =>
                 state with { IncomingCall = null },
             OngoingCallsEvent ongoing => state with { OngoingCalls = ongoing.Calls },
+            AudioStateEvent audio => state with { Pc = (state.Pc ?? new PcStateDto(null, null)) with { Audio = audio.Audio } },
+            MediaStateEvent media => state with { Pc = (state.Pc ?? new PcStateDto(null, null)) with { Media = media.Media } },
             NotificationEvent notification => state with
             {
                 Notifications = new[] { notification.Notification }
@@ -364,26 +496,31 @@ public class DiscordStateStore : IDiscordStateStream
     /// <summary>
     /// One subscriber. Capacity 1, dropping the oldest: only the latest state matters.
     /// </summary>
-    private sealed class Subscription : IDiscordStateSubscription
+    private sealed class Subscription<T> : IDiscordStateSubscription, IPcStateSubscription
     {
-        private readonly DiscordStateStore Owner;
+        private readonly AgentStateStore Owner;
+        private readonly List<Subscription<T>> List;
         private int Disposed;
 
-        public Subscription(DiscordStateStore owner)
+        public Subscription(AgentStateStore owner, List<Subscription<T>> list)
         {
             Owner = owner;
+            List = list;
         }
 
-        public Channel<DiscordStateResponse> Channel { get; } = System.Threading.Channels.Channel.CreateBounded<DiscordStateResponse>(
+        public Channel<T> Channel { get; } = System.Threading.Channels.Channel.CreateBounded<T>(
             new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
 
-        public ChannelReader<DiscordStateResponse> Updates => Channel.Reader;
+        // Each subscription is only ever handed out through the interface matching its T.
+        ChannelReader<DiscordStateResponse> IDiscordStateSubscription.Updates => (ChannelReader<DiscordStateResponse>)(object)Channel.Reader;
+
+        ChannelReader<PcStateResponse> IPcStateSubscription.Updates => (ChannelReader<PcStateResponse>)(object)Channel.Reader;
 
         public void Dispose()
         {
             if (Interlocked.Exchange(ref Disposed, 1) == 0)
             {
-                Owner.Unsubscribe(this);
+                Owner.Unsubscribe(this, List);
             }
         }
     }

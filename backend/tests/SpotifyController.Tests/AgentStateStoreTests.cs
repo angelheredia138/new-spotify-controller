@@ -10,15 +10,15 @@ namespace SpotifyController.Tests;
 /// The store is where audit P1-8 is enforced for Discord: a late frame must never
 /// overwrite fresher state, and a dropped link must never look live.
 /// </summary>
-public class DiscordStateStoreTests
+public class AgentStateStoreTests
 {
     private const string Instance = "agent-1";
     private static readonly DiscordUserDto Self = new("1", "self", "Self", null);
     private static readonly DiscordUserDto Friend = new("2", "friend", "Friend", null);
 
-    private static DiscordStateStore CreateConnectedStore()
+    private static AgentStateStore CreateConnectedStore()
     {
-        var store = new DiscordStateStore(Options.Create(new DiscordAgentOptions { Enabled = true }));
+        var store = new AgentStateStore(Options.Create(new DiscordAgentOptions { Enabled = true }));
         store.SetLink(DiscordAgentLinkState.Connected);
         return store;
     }
@@ -43,7 +43,7 @@ public class DiscordStateStoreTests
         store.Apply(new OngoingCallsEvent(6, new[] { new OngoingCallDto("200", 3, "PI Test", new[] { Friend }) }));
         store.Apply(new IncomingCallEvent(7, new IncomingCallDto("300", Friend, DateTimeOffset.UnixEpoch, 3, "Other group")));
 
-        var state = store.GetState();
+        var state = store.GetDiscordState();
         var ongoing = Assert.Single(state.OngoingCalls);
         Assert.Equal("PI Test", ongoing.Name);
         Assert.Equal(Friend.Id, Assert.Single(ongoing.Participants).Id);
@@ -51,7 +51,7 @@ public class DiscordStateStoreTests
         Assert.Equal("Other group", state.IncomingCall.ChannelName);
 
         store.Apply(new OngoingCallsEvent(8, Array.Empty<OngoingCallDto>()));
-        Assert.Empty(store.GetState().OngoingCalls);
+        Assert.Empty(store.GetDiscordState().OngoingCalls);
     }
 
     [Fact]
@@ -62,26 +62,26 @@ public class DiscordStateStoreTests
         {
             OngoingCalls = new[] { new OngoingCallDto("200", 3, null, new[] { Friend }) }
         }));
-        Assert.Single(store.GetState().OngoingCalls);
+        Assert.Single(store.GetDiscordState().OngoingCalls);
 
         store.SetLink(DiscordAgentLinkState.Lost);
-        Assert.Empty(store.GetState().OngoingCalls);
+        Assert.Empty(store.GetDiscordState().OngoingCalls);
 
         // An agent built before ongoing calls existed leaves the field out.
         var fresh = CreateConnectedStore();
         fresh.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
-        Assert.Empty(fresh.GetState().OngoingCalls);
+        Assert.Empty(fresh.GetDiscordState().OngoingCalls);
     }
 
     [Fact]
     public void AStateIsStaleUntilTheFirstSnapshotArrives()
     {
         var store = CreateConnectedStore();
-        Assert.True(store.GetState().IsStale);
+        Assert.True(store.GetDiscordState().IsStale);
 
         store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
 
-        var state = store.GetState();
+        var state = store.GetDiscordState();
         Assert.False(state.IsStale);
         Assert.Equal(DiscordClientState.Ready, state.Agent.Discord);
         Assert.Equal(DiscordConnectionState.VoiceConnected, state.ConnectionState);
@@ -98,7 +98,7 @@ public class DiscordStateStoreTests
         Assert.Equal(ApplyResult.Ignored, store.Apply(new VoiceSettingsEvent(6, new VoiceSettingsDto(false, false))));
         Assert.Equal(ApplyResult.Ignored, store.Apply(new VoiceSettingsEvent(4, new VoiceSettingsDto(false, false))));
 
-        Assert.True(store.GetState().SelfMute);
+        Assert.True(store.GetDiscordState().SelfMute);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class DiscordStateStoreTests
 
         Assert.Equal(ApplyResult.Ignored, store.Apply(new SnapshotMessage(Instance, 5, ReadyState(mute: false))));
 
-        Assert.True(store.GetState().SelfMute);
+        Assert.True(store.GetDiscordState().SelfMute);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class DiscordStateStoreTests
         var store = CreateConnectedStore();
 
         Assert.Equal(ApplyResult.ResyncRequired, store.Apply(new VoiceSettingsEvent(1, new VoiceSettingsDto(true, false))));
-        Assert.Null(store.GetState().SelfMute);
+        Assert.Null(store.GetDiscordState().SelfMute);
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public class DiscordStateStoreTests
         store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
 
         Assert.Equal(ApplyResult.ResyncRequired, store.Apply(new VoiceSettingsEvent(9, new VoiceSettingsDto(true, false))));
-        Assert.True(store.GetState().SelfMute);
+        Assert.True(store.GetDiscordState().SelfMute);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public class DiscordStateStoreTests
 
         store.Apply(new SpeakingEvent(6, Friend.Id, true));
 
-        var participants = store.GetState().Call!.Participants;
+        var participants = store.GetDiscordState().Call!.Participants;
         Assert.True(participants.Single(p => p.User.Id == Friend.Id).IsSpeaking);
         Assert.False(participants.Single(p => p.User.Id == Self.Id).IsSpeaking);
     }
@@ -164,10 +164,10 @@ public class DiscordStateStoreTests
         store.Apply(new IncomingCallEvent(6, new IncomingCallDto("200", Friend, DateTimeOffset.UnixEpoch)));
 
         store.Apply(new IncomingCallEndedEvent(7, "999", "timeout"));
-        Assert.NotNull(store.GetState().IncomingCall);
+        Assert.NotNull(store.GetDiscordState().IncomingCall);
 
         store.Apply(new IncomingCallEndedEvent(8, "200", "callerLeft"));
-        Assert.Null(store.GetState().IncomingCall);
+        Assert.Null(store.GetDiscordState().IncomingCall);
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public class DiscordStateStoreTests
 
         store.SetLink(DiscordAgentLinkState.Lost);
 
-        var state = store.GetState();
+        var state = store.GetDiscordState();
         Assert.True(state.IsStale);
         Assert.Equal(DiscordAgentLinkState.Lost, state.Agent.Link);
         Assert.Equal(DiscordClientState.Unknown, state.Agent.Discord);
@@ -199,18 +199,18 @@ public class DiscordStateStoreTests
         store.SetLink(DiscordAgentLinkState.Lost);
 
         store.SetLink(DiscordAgentLinkState.Connected);
-        Assert.True(store.GetState().IsStale);
+        Assert.True(store.GetDiscordState().IsStale);
 
         store.Apply(new SnapshotMessage(Instance, 6, ReadyState()));
-        Assert.False(store.GetState().IsStale);
+        Assert.False(store.GetDiscordState().IsStale);
     }
 
     [Fact]
     public void ADisabledStoreSaysSo()
     {
-        var store = new DiscordStateStore(Options.Create(new DiscordAgentOptions { Enabled = false }));
+        var store = new AgentStateStore(Options.Create(new DiscordAgentOptions { Enabled = false }));
 
-        Assert.Equal(DiscordAgentLinkState.Disabled, store.GetState().Agent.Link);
+        Assert.Equal(DiscordAgentLinkState.Disabled, store.GetDiscordState().Agent.Link);
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public class DiscordStateStoreTests
         var gif = new MessageMediaDto("video", "https://media.discordapp.net/x.mp4", "https://media.discordapp.net/x.png", 498, 280, false);
         store.Apply(new NotificationEvent(6, Message("b", gif)));
 
-        var state = store.GetState();
+        var state = store.GetDiscordState();
         Assert.Equal(new[] { "b", "a" }, state.Notifications.Select(n => n.Id));
         var media = Assert.Single(state.Notifications[0].Media);
         Assert.Equal("video", media.Kind);
@@ -254,8 +254,8 @@ public class DiscordStateStoreTests
             store.Apply(new NotificationEvent(seq, Message($"n{seq}")));
         }
 
-        Assert.Equal(AgentProtocol.MaxNotifications, store.GetState().Notifications.Count);
-        Assert.Equal($"n{6 + AgentProtocol.MaxNotifications}", store.GetState().Notifications[0].Id);
+        Assert.Equal(AgentProtocol.MaxNotifications, store.GetDiscordState().Notifications.Count);
+        Assert.Equal($"n{6 + AgentProtocol.MaxNotifications}", store.GetDiscordState().Notifications[0].Id);
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public class DiscordStateStoreTests
         var store = CreateConnectedStore();
         store.Apply(new SnapshotMessage(Instance, 5, ReadyState()));
 
-        Assert.Empty(store.GetState().Notifications);
+        Assert.Empty(store.GetDiscordState().Notifications);
     }
 
     [Theory]
@@ -275,6 +275,6 @@ public class DiscordStateStoreTests
     [InlineData(null, DiscordConnectionState.Unknown)]
     public void ParsesDiscordConnectionStates(string? raw, DiscordConnectionState expected)
     {
-        Assert.Equal(expected, DiscordStateStore.ParseConnectionState(raw));
+        Assert.Equal(expected, AgentStateStore.ParseConnectionState(raw));
     }
 }

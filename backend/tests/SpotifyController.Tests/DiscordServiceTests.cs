@@ -19,7 +19,7 @@ public class DiscordServiceTests
     {
         var options = Options.Create(new DiscordAgentOptions { Enabled = enabled, AgentToken = new string('x', 32) });
         var sender = new FakeSender();
-        return (new DiscordService(new DiscordStateStore(options), sender, options), sender);
+        return (new DiscordService(new AgentStateStore(options), sender, options), sender);
     }
 
     [Theory]

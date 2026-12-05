@@ -81,7 +81,7 @@ public sealed class DiscordAgentLinkTests : IAsyncDisposable
     public async Task ResponsesAreMatchedToCommandsEvenOutOfOrder()
     {
         var (server, agent) = await CreatePairAsync();
-        var store = new DiscordStateStore(Options());
+        var store = new AgentStateStore(Options());
         var link = new DiscordAgentLink(store, Options(), NullLogger<DiscordAgentLink>.Instance);
         var run = link.RunAsync(server, CancellationToken.None);
 
@@ -109,7 +109,7 @@ public sealed class DiscordAgentLinkTests : IAsyncDisposable
     public async Task ACommandTheAgentNeverAnswersTimesOut()
     {
         var (server, _) = await CreatePairAsync();
-        var store = new DiscordStateStore(Options(commandTimeoutSeconds: 1));
+        var store = new AgentStateStore(Options(commandTimeoutSeconds: 1));
         var link = new DiscordAgentLink(store, Options(commandTimeoutSeconds: 1), NullLogger<DiscordAgentLink>.Instance);
         _ = link.RunAsync(server, CancellationToken.None);
 
@@ -122,7 +122,7 @@ public sealed class DiscordAgentLinkTests : IAsyncDisposable
     [Fact]
     public async Task WithNoAgentConnectedCommandsFailAsOffline()
     {
-        var store = new DiscordStateStore(Options());
+        var store = new AgentStateStore(Options());
         var link = new DiscordAgentLink(store, Options(), NullLogger<DiscordAgentLink>.Instance);
 
         var ex = await Assert.ThrowsAsync<DiscordAgentException>(
@@ -135,7 +135,7 @@ public sealed class DiscordAgentLinkTests : IAsyncDisposable
     public async Task EventsReachTheStoreAndACleanCloseMeansOffline()
     {
         var (server, agent) = await CreatePairAsync();
-        var store = new DiscordStateStore(Options());
+        var store = new AgentStateStore(Options());
         var link = new DiscordAgentLink(store, Options(), NullLogger<DiscordAgentLink>.Instance);
         var run = link.RunAsync(server, CancellationToken.None);
 
@@ -143,22 +143,22 @@ public sealed class DiscordAgentLinkTests : IAsyncDisposable
         await SendAsync(agent, new VoiceSettingsEvent(2, new VoiceSettingsDto(true, false)));
         await SendAsync(agent, new VoiceSettingsEvent(1, new VoiceSettingsDto(false, false)));
 
-        await WaitUntilAsync(() => store.GetState().SelfMute is true);
+        await WaitUntilAsync(() => store.GetDiscordState().SelfMute is true);
         Assert.Equal(DiscordAgentLinkState.Connected, store.LinkState);
 
         await agent.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "agent stopping", CancellationToken.None);
         await run;
 
         Assert.Equal(DiscordAgentLinkState.Offline, store.LinkState);
-        Assert.True(store.GetState().IsStale);
-        Assert.True(store.GetState().SelfMute);
+        Assert.True(store.GetDiscordState().IsStale);
+        Assert.True(store.GetDiscordState().SelfMute);
     }
 
     [Fact]
     public async Task AnAbruptDisconnectMeansLostAndFailsPendingCommands()
     {
         var (server, agent) = await CreatePairAsync();
-        var store = new DiscordStateStore(Options());
+        var store = new AgentStateStore(Options());
         var link = new DiscordAgentLink(store, Options(), NullLogger<DiscordAgentLink>.Instance);
         var run = link.RunAsync(server, CancellationToken.None);
 
