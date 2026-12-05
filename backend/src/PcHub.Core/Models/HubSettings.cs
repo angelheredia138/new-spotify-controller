@@ -1,0 +1,38 @@
+namespace PcHub.Core.Models;
+
+/// <summary>
+/// The hub's own settings, changed from its settings screen and kept on the Pi in
+/// <c>data/settings.json</c>. Appliance settings, not per-browser ones: the kiosk's
+/// profile can be reset, and these must survive it.
+/// </summary>
+public sealed record HubSettings
+{
+    /// <summary>The colour theme's id, such as <c>"classic"</c> or <c>"ocean"</c>.</summary>
+    public string Theme { get; init; } = DefaultTheme;
+
+    /// <summary>Whether the home background takes its colour from what's playing.</summary>
+    public bool AlbumTint { get; init; }
+
+    /// <summary>The home tiles in display order, each shown or hidden.</summary>
+    public IReadOnlyList<TileSetting> Tiles { get; init; } = DefaultTiles;
+
+    /// <summary>The theme when nothing has been chosen: the original look.</summary>
+    public const string DefaultTheme = "classic";
+
+    /// <summary>The home tiles the hub knows, in their original order.</summary>
+    public static readonly IReadOnlyList<string> KnownTiles = ["music", "discord", "audio", "display", "power"];
+
+    /// <summary>Every known tile, shown, in the original order.</summary>
+    public static IReadOnlyList<TileSetting> DefaultTiles { get; } =
+        KnownTiles.Select(id => new TileSetting { Id = id, Visible = true }).ToArray();
+}
+
+/// <summary>One home tile: which, and whether it shows.</summary>
+public sealed record TileSetting
+{
+    /// <summary>The tile's id, one of <see cref="HubSettings.KnownTiles"/>.</summary>
+    public string Id { get; init; } = "";
+
+    /// <summary>Whether the tile shows on the home screen.</summary>
+    public bool Visible { get; init; } = true;
+}

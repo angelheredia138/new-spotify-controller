@@ -13,7 +13,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 FRONTEND_DIR="$ROOT_DIR/frontend"
-BACKEND_DIR="$ROOT_DIR/backend/src/SpotifyController.Api"
+BACKEND_DIR="$ROOT_DIR/backend/src/PcHub.Api"
 RUNTIME="${1:-linux-arm64}"
 OUTPUT_DIR="$ROOT_DIR/publish"
 
@@ -37,15 +37,15 @@ cp "$SCRIPT_DIR/setup-discord.sh" "$OUTPUT_DIR/setup-discord.sh"
 cp "$SCRIPT_DIR/setup-phone.sh" "$OUTPUT_DIR/setup-phone.sh"
 cp "$SCRIPT_DIR/phone-bridge.py" "$OUTPUT_DIR/phone-bridge.py"
 cp "$SCRIPT_DIR/phone-bridge.service" "$OUTPUT_DIR/phone-bridge.service"
-cp "$SCRIPT_DIR/spotify-controller.service" "$OUTPUT_DIR/spotify-controller.service" 2>/dev/null || true
-cp "$SCRIPT_DIR/spotify-kiosk.desktop" "$OUTPUT_DIR/spotify-kiosk.desktop" 2>/dev/null || true
+cp "$SCRIPT_DIR/pc-hub.service" "$OUTPUT_DIR/pc-hub.service" 2>/dev/null || true
+cp "$SCRIPT_DIR/pc-hub-kiosk.desktop" "$OUTPUT_DIR/pc-hub-kiosk.desktop" 2>/dev/null || true
 
 echo ""
 echo "==> Done! Deployable output is in: $OUTPUT_DIR"
 echo ""
 echo "Next steps:"
 echo "  1. Copy the publish folder to your Pi:"
-echo "     scp -r $OUTPUT_DIR pi@<pi-ip>:~/spotify-controller"
+echo "     scp -r $OUTPUT_DIR pi@<pi-ip>:~/pc-hub"
 echo ""
 echo "  2. On the Pi, edit appsettings.Production.json:"
 echo "     - Set your Spotify ClientId and ClientSecret"
@@ -56,4 +56,4 @@ echo "     the origin the kiosk browses. Spotify requires HTTPS for any non-loop
 echo "     redirect URI, so a <pi-ip> address cannot be used."
 echo ""
 echo "  3. Run the setup script on the Pi:"
-echo "     cd ~/spotify-controller && sudo bash setup-pi.sh"
+echo "     cd ~/pc-hub && sudo bash setup-pi.sh"

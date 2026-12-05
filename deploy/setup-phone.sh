@@ -9,7 +9,7 @@
 # boot.
 #
 # Run from the deployed app folder, with sudo:
-#   cd ~/spotify-controller && sudo bash setup-phone.sh
+#   cd ~/pc-hub && sudo bash setup-phone.sh
 #
 # Then pair the phone once (see the end of this script's output), set
 # Phone:Enabled to true in appsettings.Production.json, and reboot.

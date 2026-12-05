@@ -1,8 +1,8 @@
 [Unit]
 Description=PC Hub phone bridge (iPhone notifications to the backend)
 # The observer is what talks to the phone; the backend is what shows the popups.
-Wants=ancs4linux-observer.service spotify-controller.service
-After=ancs4linux-observer.service spotify-controller.service
+Wants=ancs4linux-observer.service pc-hub.service
+After=ancs4linux-observer.service pc-hub.service
 
 [Service]
 Type=simple

@@ -24,7 +24,7 @@ APP_GROUP="$(id -gn "$APP_USER")"
 TLS_DIR="$APP_DIR/data/tls"
 CERT="$TLS_DIR/agent.crt"
 KEY="$TLS_DIR/agent.key"
-DROPIN_DIR="/etc/systemd/system/spotify-controller.service.d"
+DROPIN_DIR="/etc/systemd/system/pc-hub.service.d"
 DROPIN="$DROPIN_DIR/discord.conf"
 AGENT_PORT=5001
 
@@ -83,10 +83,10 @@ chmod 600 "$DROPIN"
 
 # --- 3. Restart ---
 systemctl daemon-reload
-systemctl restart spotify-controller.service
+systemctl restart pc-hub.service
 sleep 3
-systemctl is-active --quiet spotify-controller.service \
-    || { echo "Service failed to start; see: journalctl -u spotify-controller -n 50" >&2; exit 1; }
+systemctl is-active --quiet pc-hub.service \
+    || { echo "Service failed to start; see: journalctl -u pc-hub -n 50" >&2; exit 1; }
 
 FINGERPRINT="$(openssl x509 -in "$CERT" -noout -fingerprint -sha256 | cut -d= -f2)"
 echo ""

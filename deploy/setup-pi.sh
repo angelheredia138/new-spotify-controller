@@ -15,8 +15,8 @@
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
-SERVICE_TEMPLATE="$APP_DIR/spotify-controller.service"
-KIOSK_FILE="$APP_DIR/spotify-kiosk.desktop"
+SERVICE_TEMPLATE="$APP_DIR/pc-hub.service"
+KIOSK_FILE="$APP_DIR/pc-hub-kiosk.desktop"
 
 # The redirect URI. Must be identical here, in appsettings.Production.json, in the
 # kiosk .desktop entry, and in the Spotify dashboard.
@@ -45,29 +45,29 @@ echo "==> Installing for user '$APP_USER' from '$APP_DIR'"
 
 # --- 1. Make binary executable ---
 echo "==> Making binary executable..."
-chmod +x "$APP_DIR/SpotifyController.Api"
+chmod +x "$APP_DIR/PcHub.Api"
 chown -R "$APP_USER:$APP_GROUP" "$APP_DIR"
 
 # --- 2. Install systemd service ---
 echo "==> Templating and installing systemd service..."
 sed -e "s|__APP_USER__|$APP_USER|g" \
     -e "s|__APP_DIR__|$APP_DIR|g" \
-    "$SERVICE_TEMPLATE" > /etc/systemd/system/spotify-controller.service
+    "$SERVICE_TEMPLATE" > /etc/systemd/system/pc-hub.service
 
 systemctl daemon-reload
-systemctl enable spotify-controller.service
-systemctl restart spotify-controller.service
+systemctl enable pc-hub.service
+systemctl restart pc-hub.service
 
 echo "==> Service installed and started!"
-echo "    Check status: sudo systemctl status spotify-controller"
-echo "    View logs:    sudo journalctl -u spotify-controller -f"
+echo "    Check status: sudo systemctl status pc-hub"
+echo "    View logs:    sudo journalctl -u pc-hub -f"
 
 # --- 3. Chromium kiosk (optional) ---
 read -rp "Install Chromium kiosk mode autostart? (y/N) " kiosk_answer
 if [[ "${kiosk_answer,,}" == "y" ]]; then
     AUTOSTART_DIR="$USER_HOME/.config/autostart"
     mkdir -p "$AUTOSTART_DIR"
-    cp "$KIOSK_FILE" "$AUTOSTART_DIR/spotify-kiosk.desktop"
+    cp "$KIOSK_FILE" "$AUTOSTART_DIR/pc-hub-kiosk.desktop"
     chown -R "$APP_USER:$APP_GROUP" "$USER_HOME/.config"
     echo "==> Kiosk autostart installed! Chromium will open on next login."
 

@@ -1,4 +1,4 @@
-# DiscordAgent
+# PcHubAgent
 
 The Windows-side half of the hub: the Pi's one link to the PC. It relays Discord call
 control, and the PC's own audio and media:
@@ -13,14 +13,15 @@ control, and the PC's own audio and media:
   for gaming. See [Power and the second monitor](#power-and-the-second-monitor).
   (Turning the PC *on* is done by the Pi alone, with Wake-on-LAN.)
 
-(It's still called DiscordAgent; renaming it to PC Hub names is housekeeping for later.)
+(It was called DiscordAgent until 2026-12-05. `install-agent.ps1` moves an old install,
+including the Discord grant, over to the new name.)
 
 ```text
 Raspberry Pi                                  Windows PC
 ┌────────────────────────┐                    ┌──────────────────────────┐
 │ Chromium kiosk (React) │                    │  Discord desktop client  │
 │          ↕  REST + WS  │                    │          ↕ named pipe    │
-│ SpotifyController.Api  │ ←─── LAN WS ─────  │  DiscordAgent (.NET 8)   │
+│ PcHub.Api              │ ←─── LAN WS ─────  │  PcHubAgent (.NET 8)     │
 └────────────────────────┘   agent dials out  └──────────────────────────┘
                              bearer token
 ```
@@ -44,7 +45,7 @@ See [`docs/DISCORD_FEASIBILITY.md`](../docs/DISCORD_FEASIBILITY.md) for why it w
    stays out of your shell history:
 
    ```bash
-   echo "<agent token>" | sudo bash ~/spotify-controller/setup-discord.sh
+   echo "<agent token>" | sudo bash ~/pc-hub/setup-discord.sh
    ```
 
    This script:
@@ -54,7 +55,7 @@ See [`docs/DISCORD_FEASIBILITY.md`](../docs/DISCORD_FEASIBILITY.md) for why it w
    - enables Discord with `RequireHttps`, through a root-only systemd drop-in that holds
      the token;
    - prints the agent URL and the certificate fingerprint.
-4. **Create `src/DiscordAgent/appsettings.Local.json`** on the PC. It's gitignored, and it
+4. **Create `src/PcHubAgent/appsettings.Local.json`** on the PC. It's gitignored, and it
    holds every secret:
 
    ```json
@@ -78,7 +79,7 @@ See [`docs/DISCORD_FEASIBILITY.md`](../docs/DISCORD_FEASIBILITY.md) for why it w
    .\agent\install\install-agent.ps1
    ```
 
-   This publishes a self-contained exe to `%LOCALAPPDATA%\DiscordAgent\bin`. On the first
+   This publishes a self-contained exe to `%LOCALAPPDATA%\PcHubAgent\bin`. On the first
    run it also authorizes: **approve the dialog that appears in Discord**. Then it
    registers a Scheduled Task that starts the agent at logon and restarts it on failure.
    To remove everything: `install-agent.ps1 -Uninstall [-Purge]`.
@@ -93,7 +94,7 @@ can't open it.
   (`NOTIFICATION_CREATE`). Discord sends none while its window is **focused** (seen live,
   2026-11-28) or on **Do Not Disturb** (verified live, 2026-11-27). As a fallback, the
   agent remembers the last 20 DM and group channels you've had a call in
-  (`%LOCALAPPDATA%\DiscordAgent\known-call-channels.json`) and watches them for someone
+  (`%LOCALAPPDATA%\PcHubAgent\known-call-channels.json`) and watches them for someone
   joining voice. A call starting there rings the Pi whether Discord is focused or not.
   A caller in a channel you've never had a call in is still missed while Discord is
   focused or on Do Not Disturb, until the first call there teaches the agent the
@@ -164,7 +165,7 @@ silently, as they do in Discord. Spoilers stay blurred until tapped.
   ways shows once.
 - **This needs the `messages.read` scope.** A grant made before it was added still works,
   but without it messages show only while Discord is in the background. Rerun
-  `DiscordAgent --authorize` to add it. Without the scope, Discord refuses message events
+  `PcHubAgent --authorize` to add it. Without the scope, Discord refuses message events
   with `4005 Invalid channel id`.
 - **Do Not Disturb** suppresses notifications. Messages in watched chats still come
   through.
@@ -202,8 +203,8 @@ Audio)"), so give the pair short labels in `appsettings.Local.json`:
 ```
 
 `Match` is any part of Windows' name, ignoring case. To see the names, and what the agent
-reads from the PC, run `DiscordAgent.exe --list-outputs` (from source:
-`dotnet run --project agent/src/DiscordAgent -- --list-outputs`):
+reads from the PC, run `PcHubAgent.exe --list-outputs` (from source:
+`dotnet run --project agent/src/PcHubAgent -- --list-outputs`):
 
 ```text
 Outputs (volume 100%):
@@ -262,18 +263,18 @@ and attachments and embeds to their count and types (`<1 items: gifv>`). It's no
 turn it off afterwards.
 
 To see what Discord reports about one channel, run
-`DiscordAgent.exe --channel <channel id>` from `%LOCALAPPDATA%\DiscordAgent\bin`. It prints
+`PcHubAgent.exe --channel <channel id>` from `%LOCALAPPDATA%\PcHubAgent\bin`. It prints
 `GET_CHANNEL`, redacted the same way.
 
 ## Operating
 
 | | |
 | --- | --- |
-| Logs | `%LOCALAPPDATA%\DiscordAgent\logs\agent-YYYYMMDD.log` (kept 7 days) |
-| Grant | `%LOCALAPPDATA%\DiscordAgent\token.dat`, encrypted with DPAPI (this Windows user only) |
-| Re-authorize | `%LOCALAPPDATA%\DiscordAgent\bin\DiscordAgent.exe --authorize \| Out-Host`. The running agent picks the new grant up within 10 s |
-| Outputs | `%LOCALAPPDATA%\DiscordAgent\bin\DiscordAgent.exe --list-outputs \| Out-Host` |
-| Run from source | `dotnet run --project agent/src/DiscordAgent` (Debug builds keep a console window) |
+| Logs | `%LOCALAPPDATA%\PcHubAgent\logs\agent-YYYYMMDD.log` (kept 7 days) |
+| Grant | `%LOCALAPPDATA%\PcHubAgent\token.dat`, encrypted with DPAPI (this Windows user only) |
+| Re-authorize | `%LOCALAPPDATA%\PcHubAgent\bin\PcHubAgent.exe --authorize \| Out-Host`. The running agent picks the new grant up within 10 s |
+| Outputs | `%LOCALAPPDATA%\PcHubAgent\bin\PcHubAgent.exe --list-outputs \| Out-Host` |
+| Run from source | `dotnet run --project agent/src/PcHubAgent` (Debug builds keep a console window) |
 | Tests | `dotnet test agent` |
 
 The grant lasts 7 days and is refreshed automatically a day before it expires. If Discord
@@ -281,8 +282,8 @@ rejects the refresh, the Pi shows `needsAuthorization`: run `--authorize` again.
 
 ## Wire contract
 
-JSON over WebSocket, defined in [`Models/AgentProtocol.cs`](src/DiscordAgent/Models/AgentProtocol.cs)
-and duplicated in `backend/src/SpotifyController.Infrastructure/Discord/AgentProtocol.cs`.
+JSON over WebSocket, defined in [`Models/AgentProtocol.cs`](src/PcHubAgent/Models/AgentProtocol.cs)
+and duplicated in `backend/src/PcHub.Infrastructure/Discord/AgentProtocol.cs`.
 **Change both together.**
 
 - **Pi → agent**, commands: `{"id":"c1","cmd":"answer","channelId":"…"}`. The `cmd`

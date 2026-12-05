@@ -2,8 +2,8 @@ import { useAuth } from "../hooks/useAuth";
 import { ErrorMessage } from "../components/ErrorMessage";
 
 /**
- * Login page with a centered "Login with Spotify" button.
- * Dark theme with Spotify green accent.
+ * Login page with a centered "Login with Spotify" button. The hub's session comes from
+ * the Spotify login, so this is the hub's sign-in screen.
  */
 export function LoginPage() {
   const { login, error, clearError, isLoading } = useAuth();
@@ -13,10 +13,10 @@ export function LoginPage() {
       <div className="text-center">
         <div className="mb-8">
           <h1 className="mb-2 text-4xl font-bold text-white">
-            Spotify Playback Controller
+            PC Hub
           </h1>
           <p className="text-gray-400">
-            Control your Spotify playback remotely
+            Sign in with Spotify to start the hub
           </p>
         </div>
 

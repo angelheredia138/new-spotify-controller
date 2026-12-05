@@ -1,9 +1,11 @@
 <#
 .SYNOPSIS
-    Publishes the Discord agent and registers it to start at logon.
+    Publishes the PC Hub agent and registers it to start at logon.
 
 .DESCRIPTION
-    1. Publishes a self-contained single-file build to %LOCALAPPDATA%\DiscordAgent\bin.
+    0. Moves an install from the agent's old name (task DiscordAgent and
+       %LOCALAPPDATA%\DiscordAgent) to the new one, keeping the Discord grant.
+    1. Publishes a self-contained single-file build to %LOCALAPPDATA%\PcHubAgent\bin.
     2. Copies appsettings.Local.json (client secret, Pi URL, agent token) next to it.
     3. Runs --authorize if there is no stored Discord grant yet (approve the dialog in Discord).
     4. Registers a Scheduled Task that starts the agent at logon, as you, restarting on failure.
@@ -15,7 +17,7 @@
 
 .PARAMETER Uninstall
     Stops the agent, removes the Scheduled Task and the published binaries. The stored
-    grant and logs in %LOCALAPPDATA%\DiscordAgent are kept unless -Purge is also given.
+    grant and logs in %LOCALAPPDATA%\PcHubAgent are kept unless -Purge is also given.
 
 .PARAMETER Purge
     With -Uninstall, also deletes the stored grant, key ring and logs.
@@ -33,27 +35,49 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$TaskName   = 'DiscordAgent'
-$DataDir    = Join-Path $env:LOCALAPPDATA 'DiscordAgent'
+$TaskName   = 'PcHubAgent'
+$DataDir    = Join-Path $env:LOCALAPPDATA 'PcHubAgent'
 $BinDir     = Join-Path $DataDir 'bin'
-$Exe        = Join-Path $BinDir 'DiscordAgent.exe'
-$ProjectDir = Join-Path $PSScriptRoot '..\src\DiscordAgent' | Resolve-Path
+$Exe        = Join-Path $BinDir 'PcHubAgent.exe'
+$ProjectDir = Join-Path $PSScriptRoot '..\src\PcHubAgent' | Resolve-Path
+
+# The agent was called DiscordAgent until 2026-12-05.
+$OldTaskName = 'DiscordAgent'
+$OldDataDir  = Join-Path $env:LOCALAPPDATA 'DiscordAgent'
 $LocalConfig = Join-Path $ProjectDir 'appsettings.Local.json'
 
 function Stop-Agent {
-    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Get-Process -Name DiscordAgent -ErrorAction SilentlyContinue | Stop-Process -Force
-    # The exe stays locked until the process has fully exited; publishing over it before
-    # then fails with "being used by another process".
-    Get-Process -Name DiscordAgent -ErrorAction SilentlyContinue | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+    foreach ($name in $TaskName, $OldTaskName) {
+        Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force
+        # The exe stays locked until the process has fully exited; publishing over it
+        # (or moving its folder) before then fails with "being used by another process".
+        Get-Process -Name $name -ErrorAction SilentlyContinue | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+    }
+}
+
+# Moves an install from the old name: drops the old task and old binaries, and moves
+# the data folder (Discord grant, key ring, logs) so no new authorization is needed.
+function Move-OldInstall {
+    if (Get-ScheduledTask -TaskName $OldTaskName -ErrorAction SilentlyContinue) {
+        Write-Host "==> Removing the old '$OldTaskName' task"
+        Unregister-ScheduledTask -TaskName $OldTaskName -Confirm:$false
+    }
+    if ((Test-Path $OldDataDir) -and -not (Test-Path $DataDir)) {
+        Write-Host "==> Moving $OldDataDir to $DataDir"
+        $oldBin = Join-Path $OldDataDir 'bin'
+        if (Test-Path $oldBin) { Remove-Item -Recurse -Force $oldBin }
+        Move-Item $OldDataDir $DataDir
+    }
 }
 
 if ($Uninstall) {
     Stop-Agent
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $OldTaskName -Confirm:$false -ErrorAction SilentlyContinue
     if (Test-Path $BinDir) { Remove-Item -Recurse -Force $BinDir }
     if ($Purge -and (Test-Path $DataDir)) { Remove-Item -Recurse -Force $DataDir }
-    Write-Host "Discord agent uninstalled$(if ($Purge) { ' and purged' })."
+    Write-Host "PC Hub agent uninstalled$(if ($Purge) { ' and purged' })."
     return
 }
 
@@ -63,6 +87,7 @@ if (-not (Test-Path $LocalConfig)) {
 
 Write-Host '==> Stopping any running agent'
 Stop-Agent
+Move-OldInstall
 
 Write-Host "==> Publishing to $BinDir"
 # Retried: right after the agent exits, its exe can stay locked for a few seconds
@@ -99,12 +124,12 @@ $settings  = New-ScheduledTaskSettingsSet `
     -MultipleInstances IgnoreNew -StartWhenAvailable
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal `
-    -Settings $settings -Description 'Relays Discord call control to the Spotify controller Pi.' -Force | Out-Null
+    -Settings $settings -Description 'Connects this PC to the PC Hub (Discord, audio, media, display, power).' -Force | Out-Null
 
 Start-ScheduledTask -TaskName $TaskName
 Start-Sleep -Seconds 3
 
-$running = Get-Process -Name DiscordAgent -ErrorAction SilentlyContinue
+$running = Get-Process -Name PcHubAgent -ErrorAction SilentlyContinue
 if ($running) {
     Write-Host "==> Agent running (pid $($running.Id)). Logs: $(Join-Path $DataDir 'logs')"
 } else {
