@@ -2,6 +2,29 @@
 
 Read `prompts/13-pc-hub-roadmap.md` first. Housekeeping, no new features.
 
+## Status: done 2026-12-05, except the local folder
+
+Code, Pi and agent are renamed and verified (see the roadmap §3). The one step left is
+the developer's: renaming the local clone folder. Close VS Code and any Claude Code
+session first, then in PowerShell:
+
+```powershell
+$repos = "$HOME\github repositories"
+Rename-Item "$repos\new-spotify-controller" 'pc-hub'
+
+# Claude Code keys its memory by the folder path; carry it over to the new path.
+$projects = "$HOME\.claude\projects"
+$old = Join-Path $projects 'c--Users-<you>-github-repositories-new-spotify-controller'
+$new = Join-Path $projects 'c--Users-<you>-github-repositories-pc-hub'
+New-Item -ItemType Directory -Force $new | Out-Null
+Copy-Item -Recurse "$old\memory" $new
+```
+
+(`<you>` is the Windows user folder name; the old folder name is visible in
+`$HOME\.claude\projects`.) Then reopen VS Code on `github repositories\pc-hub`. Nothing
+else points at the clone: the agent runs from `%LOCALAPPDATA%\PcHubAgent`, and the Pi
+doesn't know where the repo lives.
+
 ## What the developer asked for
 
 - "can we add to the docket renaming file structure and like other stuff, a lot of it is still spotify controller named, this folder we are in for the git hub repo is still spotify controller"
