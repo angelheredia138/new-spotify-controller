@@ -30,7 +30,7 @@ export function DiscordTile() {
 
   return (
     <div
-      className={`flex h-18 w-full items-center justify-between gap-1.5 rounded-2xl bg-accent/15 px-2 ring-1 ring-accent/40 ${
+      className={`flex h-14 w-full items-center justify-between gap-1.5 rounded-2xl bg-accent/15 px-2 ring-1 ring-accent/40 ${
         discord.isStale ? "opacity-60" : ""
       }`}
     >
@@ -39,7 +39,7 @@ export function DiscordTile() {
         className="flex h-full min-w-9 flex-1 items-center justify-center rounded-xl focus:outline-none focus:ring-2 focus:ring-accent"
         aria-label={`Open the call with ${callTitle(call)}`}
       >
-        <DiscordIcon className="h-7 w-7 shrink-0 text-accent-light" />
+        <DiscordIcon className="h-6 w-6 shrink-0 text-accent-light" />
       </button>
 
       <SelfControls

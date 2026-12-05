@@ -77,12 +77,12 @@ export function HubTile({ icon: Icon, label, detail, onClick, onMore, moreLabel,
         onContextMenu={(e) => onMore && e.preventDefault()}
         disabled={!onClick}
         aria-label={detail ? `${label}: ${detail}` : label}
-        className={`flex h-18 w-full items-center justify-center rounded-2xl ring-1 transition-transform select-none active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
+        className={`flex h-14 w-full items-center justify-center rounded-2xl ring-1 transition-transform select-none active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
           isActive ? "bg-accent/15 ring-accent/40" : "bg-white/[0.07] ring-white/10"
         }`}
       >
         <Icon
-          className={`h-8 w-8 ${isActive ? "text-accent-light" : "text-white"} ${isBusy ? "animate-pulse" : ""}`}
+          className={`h-7 w-7 ${isActive ? "text-accent-light" : "text-white"} ${isBusy ? "animate-pulse" : ""}`}
           strokeWidth={1.75}
         />
       </button>
