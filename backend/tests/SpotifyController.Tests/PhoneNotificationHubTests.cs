@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using SpotifyController.Core.Configuration;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Core.Models;
@@ -10,7 +11,8 @@ namespace SpotifyController.Tests;
 
 /// <summary>
 /// Covers the phone notification fan-out: the app filter, trimming, delivery to every
-/// open screen, and never replaying the past to a screen that connects later.
+/// open screen, never replaying popups to a screen that connects later, and the list of
+/// texts still unread on the phone.
 /// </summary>
 public class PhoneNotificationHubTests
 {
@@ -23,25 +25,67 @@ public class PhoneNotificationHubTests
     }
 
     private static PhoneNotificationHub CreateHub(params string[] allowedApps) =>
+        CreateHub(TimeProvider.System, allowedApps);
+
+    private static PhoneNotificationHub CreateHub(TimeProvider clock, params string[] allowedApps) =>
         new(
             Options.Create(new PhoneOptions { Enabled = true, AllowedApps = allowedApps }),
             new OnePhotoStore(),
-            NullLogger<PhoneNotificationHub>.Instance);
+            NullLogger<PhoneNotificationHub>.Instance,
+            clock);
 
-    private static PhoneNotificationRequest Text(uint id = 7, string body = "See you soon!") => new()
+    private static PhoneNotificationRequest Text(uint id = 7, string body = "See you soon!", string title = "Alex") => new()
     {
         Id = id,
         AppId = PhoneOptions.MessagesAppId,
         AppName = "Messages",
-        Title = "Alex",
+        Title = title,
         Body = body,
     };
+
+    /// <summary>Subscribes and takes the missed list every new screen gets first.</summary>
+    private static IPhoneEventSubscription Subscribe(PhoneNotificationHub hub)
+    {
+        var subscription = hub.Subscribe();
+        Assert.True(subscription.Events.TryRead(out var first));
+        Assert.Equal("missed", first!.Type);
+        return subscription;
+    }
+
+    /// <summary>The next event of this type, skipping others; null when there is none.</summary>
+    private static PhoneEvent? Next(IPhoneEventSubscription subscription, string type)
+    {
+        while (subscription.Events.TryRead(out var phoneEvent))
+        {
+            if (phoneEvent.Type == type)
+            {
+                return phoneEvent;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The latest missed list sent, after draining everything waiting.</summary>
+    private static IReadOnlyList<MissedText>? LatestMissed(IPhoneEventSubscription subscription)
+    {
+        IReadOnlyList<MissedText>? latest = null;
+        while (subscription.Events.TryRead(out var phoneEvent))
+        {
+            if (phoneEvent.Type == "missed")
+            {
+                latest = phoneEvent.Missed;
+            }
+        }
+
+        return latest;
+    }
 
     [Fact]
     public void ShowsMessagesByDefault()
     {
         var hub = CreateHub();
-        using var subscription = hub.Subscribe();
+        using var subscription = Subscribe(hub);
 
         Assert.True(hub.Show(Text()));
 
@@ -56,7 +100,7 @@ public class PhoneNotificationHubTests
     public void DropsAppsThatAreNotAllowed()
     {
         var hub = CreateHub();
-        using var subscription = hub.Subscribe();
+        using var subscription = Subscribe(hub);
 
         var shown = hub.Show(new PhoneNotificationRequest { Id = 1, AppId = "com.burbn.instagram", Title = "x" });
 
@@ -68,7 +112,7 @@ public class PhoneNotificationHubTests
     public void ConfiguredAppsReplaceTheMessagesDefault()
     {
         var hub = CreateHub("com.apple.mobilephone");
-        using var subscription = hub.Subscribe();
+        using var subscription = Subscribe(hub);
 
         Assert.False(hub.Show(Text()));
         Assert.True(hub.Show(new PhoneNotificationRequest { Id = 2, AppId = "com.apple.mobilephone", Title = "Missed call" }));
@@ -79,7 +123,7 @@ public class PhoneNotificationHubTests
     public void TrimsVeryLongTexts()
     {
         var hub = CreateHub();
-        using var subscription = hub.Subscribe();
+        using var subscription = Subscribe(hub);
 
         hub.Show(Text(body: new string('a', 2_000)));
 
@@ -93,8 +137,8 @@ public class PhoneNotificationHubTests
     public void ReachesEveryOpenScreen()
     {
         var hub = CreateHub();
-        using var first = hub.Subscribe();
-        using var second = hub.Subscribe();
+        using var first = Subscribe(hub);
+        using var second = Subscribe(hub);
 
         hub.Show(Text());
 
@@ -106,7 +150,7 @@ public class PhoneNotificationHubTests
     public void RelaysDismissals()
     {
         var hub = CreateHub();
-        using var subscription = hub.Subscribe();
+        using var subscription = Subscribe(hub);
 
         hub.Dismiss(7);
 
@@ -117,13 +161,16 @@ public class PhoneNotificationHubTests
     }
 
     [Fact]
-    public void DoesNotReplayToALaterScreen()
+    public void DoesNotReplayPopupsToALaterScreen()
     {
         var hub = CreateHub();
         hub.Show(Text());
 
         using var late = hub.Subscribe();
 
+        Assert.True(late.Events.TryRead(out var first));
+        Assert.Equal("missed", first!.Type);
+        Assert.Single(first.Missed!);
         Assert.False(late.Events.TryRead(out _));
     }
 
@@ -131,7 +178,7 @@ public class PhoneNotificationHubTests
     public void StopsDeliveringOnceDisposed()
     {
         var hub = CreateHub();
-        var subscription = hub.Subscribe();
+        var subscription = Subscribe(hub);
         subscription.Dispose();
 
         hub.Show(Text());
@@ -144,14 +191,149 @@ public class PhoneNotificationHubTests
     public void LinksTheSendersPhotoWhenThereIsOne()
     {
         var hub = CreateHub();
-        using var subscription = hub.Subscribe();
+        using var subscription = Subscribe(hub);
 
         hub.Show(new PhoneNotificationRequest { Id = 3, AppId = PhoneOptions.MessagesAppId, Title = "kit ♡", Body = "hi" });
         hub.Show(Text());
 
-        Assert.True(subscription.Events.TryRead(out var withPhoto));
-        Assert.Equal("/api/phone/contacts/kit.png", withPhoto!.Notification!.PhotoUrl);
-        Assert.True(subscription.Events.TryRead(out var without));
-        Assert.Null(without!.Notification!.PhotoUrl);
+        Assert.Equal("/api/phone/contacts/kit.png", Next(subscription, "show")!.Notification!.PhotoUrl);
+        Assert.Null(Next(subscription, "show")!.Notification!.PhotoUrl);
+    }
+
+    [Fact]
+    public void ANewScreenStartsWithNoMissedTexts()
+    {
+        var hub = CreateHub();
+        using var subscription = hub.Subscribe();
+
+        Assert.True(subscription.Events.TryRead(out var first));
+        Assert.Equal("missed", first!.Type);
+        Assert.Empty(first.Missed!);
+    }
+
+    [Fact]
+    public void EachShownTextIsMissedUntilReadOnThePhone()
+    {
+        var hub = CreateHub();
+        using var subscription = Subscribe(hub);
+
+        hub.Show(Text(id: 1, body: "first"));
+        hub.Show(Text(id: 2, body: "other", title: "kit ♡"));
+
+        var missed = LatestMissed(subscription)!;
+        Assert.Equal(new[] { "first", "other" }, missed.Select(m => m.Body));
+        Assert.Equal("Alex", missed[0].Title);
+        Assert.Equal("/api/phone/contacts/kit.png", missed[1].PhotoUrl);
+    }
+
+    [Fact]
+    public void ConversationUpdatesCountAsMoreTexts()
+    {
+        var hub = CreateHub();
+        using var subscription = Subscribe(hub);
+
+        hub.Show(Text(id: 1, body: "one"));
+        hub.Show(Text(id: 1, body: "two"));
+        hub.Show(Text(id: 1, body: "three"));
+
+        Assert.Equal(new[] { "one", "two", "three" }, LatestMissed(subscription)!.Select(m => m.Body));
+    }
+
+    [Fact]
+    public void TheSameTextAgainIsNotCountedTwice()
+    {
+        var hub = CreateHub();
+        using var subscription = Subscribe(hub);
+
+        hub.Show(Text(id: 1, body: "hi"));
+        Assert.Single(LatestMissed(subscription)!);
+
+        hub.Show(Text(id: 1, body: "hi"));
+
+        Assert.NotNull(Next(subscription, "show"));
+        Assert.Null(LatestMissed(subscription));
+    }
+
+    [Fact]
+    public void ReadingAConversationOnThePhoneClearsAllItsTexts()
+    {
+        var hub = CreateHub();
+        using var subscription = Subscribe(hub);
+        hub.Show(Text(id: 1, body: "one"));
+        hub.Show(Text(id: 1, body: "two"));
+        hub.Show(Text(id: 2, body: "other"));
+        LatestMissed(subscription);
+
+        hub.Dismiss(1);
+
+        Assert.Equal(new[] { "other" }, LatestMissed(subscription)!.Select(m => m.Body));
+    }
+
+    [Fact]
+    public void DismissingSomethingNotMissedSendsNoNewList()
+    {
+        var hub = CreateHub();
+        using var subscription = Subscribe(hub);
+
+        hub.Dismiss(9);
+
+        Assert.Equal("dismiss", Next(subscription, "dismiss")!.Type);
+        Assert.Null(LatestMissed(subscription));
+    }
+
+    [Fact]
+    public void ClearEmptiesTheListForEveryScreen()
+    {
+        var hub = CreateHub();
+        using var first = Subscribe(hub);
+        using var second = Subscribe(hub);
+        hub.Show(Text());
+
+        hub.ClearMissed();
+
+        Assert.Empty(LatestMissed(first)!);
+        Assert.Empty(LatestMissed(second)!);
+    }
+
+    [Fact]
+    public void FiltersOutAppsThatAreNotAllowedFromTheMissedList()
+    {
+        var hub = CreateHub();
+        using var subscription = Subscribe(hub);
+
+        hub.Show(new PhoneNotificationRequest { Id = 1, AppId = "com.burbn.instagram", Title = "x" });
+
+        Assert.Null(LatestMissed(subscription));
+    }
+
+    [Fact]
+    public void KeepsOnlyTheNewestFifty()
+    {
+        var hub = CreateHub();
+        for (uint i = 0; i < PhoneNotificationHub.MaxMissed + 5; i++)
+        {
+            hub.Show(Text(id: i, body: $"text {i}"));
+        }
+
+        using var subscription = hub.Subscribe();
+        Assert.True(subscription.Events.TryRead(out var first));
+        Assert.Equal(PhoneNotificationHub.MaxMissed, first!.Missed!.Count);
+        Assert.Equal("text 5", first.Missed[0].Body);
+    }
+
+    [Fact]
+    public void ForgetsTextsAfterADay()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-05T08:00:00Z"));
+        var hub = CreateHub(clock);
+        hub.Show(Text(id: 1, body: "old"));
+        clock.Advance(TimeSpan.FromHours(20));
+        hub.Show(Text(id: 2, body: "newer"));
+        clock.Advance(TimeSpan.FromHours(5));
+
+        using var subscription = hub.Subscribe();
+
+        Assert.True(subscription.Events.TryRead(out var first));
+        Assert.Equal(new[] { "newer" }, first!.Missed!.Select(m => m.Body));
     }
 }

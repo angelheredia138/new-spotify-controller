@@ -93,6 +93,23 @@ public class PhoneController : ControllerBase
     }
 
     /// <summary>
+    /// Empties the Pi's missed-texts list. They stay unread on the phone. Behind the login,
+    /// like the texts themselves.
+    /// </summary>
+    /// <returns>204; 401 without a session.</returns>
+    [HttpPost("missed/clear")]
+    public IActionResult ClearMissed()
+    {
+        if (!HasSession())
+        {
+            return Unauthorized(new ApiErrorResponse { Error = "No active session." });
+        }
+
+        Hub.ClearMissed();
+        return NoContent();
+    }
+
+    /// <summary>
     /// A contact photo named in a notification's <c>photoUrl</c>. Behind the login, like
     /// the texts themselves.
     /// </summary>
@@ -116,7 +133,8 @@ public class PhoneController : ControllerBase
 
     /// <summary>
     /// The browser's event stream: a WebSocket that receives each
-    /// <see cref="PhoneEvent"/> as it happens. Nothing is replayed on connect.
+    /// <see cref="PhoneEvent"/> as it happens. Popups are not replayed on connect; the
+    /// first event is the current missed-texts list.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Nothing once upgraded; an error status otherwise.</returns>
