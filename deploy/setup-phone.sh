@@ -47,7 +47,18 @@ if [ ! -d "$SRC/.git" ]; then
     git clone -q "$ANCS_REPO" "$SRC"
 fi
 git -C "$SRC" fetch -q origin
-git -C "$SRC" checkout -q "$ANCS_COMMIT"
+git -C "$SRC" checkout -q -f "$ANCS_COMMIT"
+
+# ancs4linux shows each notification under (a random per-connection offset + the phone's
+# id), but announces dismissals under the phone's bare id, so a dismissal never names
+# the notification it ends: a popup stays up and the missed-texts badge never drops when
+# the text is read on the phone. Give dismissals the same offset. (Re-applied on every
+# run; the checkout above starts from clean source.)
+step "Patching ancs4linux dismissal ids"
+DEVICE_COMM="$SRC/ancs4linux/observer/device_comm.py"
+sed -i 's/emit_dismiss_notification(notification\.id)/emit_dismiss_notification((self.id + notification.id) % UINT_MAX)/' "$DEVICE_COMM"
+grep -q 'emit_dismiss_notification((self.id + notification.id) % UINT_MAX)' "$DEVICE_COMM" \
+    || { echo "Could not patch $DEVICE_COMM; has ancs4linux changed?" >&2; exit 1; }
 
 # ancs4linux asks for PyGObject 3.50, which needs a newer GLib than Debian 12 has. The
 # Pi's own PyGObject (3.42) runs it fine, so the virtualenv reuses it and the package is
