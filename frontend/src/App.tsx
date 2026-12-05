@@ -6,6 +6,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { PlaybackPage } from "./pages/PlaybackPage";
 import { HomePage } from "./pages/HomePage";
+import { PhoneToasts } from "./components/phone/PhoneToasts";
 import { LoadingSpinner } from "./components/LoadingSpinner";
 
 /**
@@ -76,6 +77,14 @@ function AppRoutes() {
   );
 }
 
+/**
+ * Phone text popups over every screen, while logged in (their stream needs the session).
+ */
+function PhoneLayer() {
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? <PhoneToasts /> : null;
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -83,6 +92,7 @@ function App() {
         <PlaybackProvider>
           <DiscordProvider>
             <AppRoutes />
+            <PhoneLayer />
           </DiscordProvider>
         </PlaybackProvider>
       </AuthProvider>

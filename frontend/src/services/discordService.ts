@@ -1,4 +1,5 @@
 import type { DiscordEventMessage, DiscordState } from "../models/discord";
+import { openReconnectingSocket, socketUrl } from "./reconnectingSocket";
 import { toApiError } from "./apiError";
 
 // Falls back to same-origin (empty string) when not set — used in production
@@ -97,15 +98,6 @@ export function setUserMute(userId: string, mute: boolean): Promise<void> {
   );
 }
 
-/**
- * The event stream URL: the API base with http(s) swapped for ws(s), or the page's own
- * origin when the API is same-origin.
- */
-export function eventsUrl(): string {
-  const base = API_BASE || window.location.origin;
-  return `${base.replace(/^http/, "ws")}/api/discord/events`;
-}
-
 /** Callbacks for {@link connectEvents}. */
 export interface DiscordEventHandlers {
   /** A state push arrived. */
@@ -114,65 +106,18 @@ export interface DiscordEventHandlers {
   onConnectionChange: (connected: boolean) => void;
 }
 
-/** First and longest delay between reconnect attempts. */
-const RECONNECT_INITIAL_MS = 1_000;
-const RECONNECT_MAX_MS = 30_000;
-
 /**
- * Opens the event stream and keeps it open: reconnects with backoff after every close,
- * unconditionally. Nothing about the believed state may stop reconnection — that is the
- * audit's P0-2 lesson, where a "known idle" state silently ended all updates.
+ * Opens the Discord event stream and keeps it open, reconnecting after every close.
  *
  * @returns a function that closes the stream and stops reconnecting.
  */
 export function connectEvents(handlers: DiscordEventHandlers): () => void {
-  let socket: WebSocket | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let delay = RECONNECT_INITIAL_MS;
-  let stopped = false;
-
-  const scheduleReconnect = () => {
-    if (stopped) return;
-    const jittered = delay + Math.random() * delay * 0.25;
-    retryTimer = setTimeout(open, jittered);
-    delay = Math.min(delay * 2, RECONNECT_MAX_MS);
-  };
-
-  function open() {
-    if (stopped) return;
-    socket = new WebSocket(eventsUrl());
-
-    socket.onopen = () => {
-      delay = RECONNECT_INITIAL_MS;
-      handlers.onConnectionChange(true);
-    };
-
-    socket.onmessage = (event: MessageEvent<string>) => {
-      try {
-        const message = JSON.parse(event.data) as DiscordEventMessage;
-        if (message.type === "state") {
-          handlers.onState(message.state);
-        }
-      } catch {
-        // A malformed message is not worth tearing down the stream for.
+  return openReconnectingSocket<DiscordEventMessage>(socketUrl("/api/discord/events"), {
+    onMessage: (message) => {
+      if (message.type === "state") {
+        handlers.onState(message.state);
       }
-    };
-
-    socket.onclose = () => {
-      socket = null;
-      handlers.onConnectionChange(false);
-      scheduleReconnect();
-    };
-  }
-
-  open();
-
-  return () => {
-    stopped = true;
-    if (retryTimer) clearTimeout(retryTimer);
-    if (socket) {
-      socket.onclose = null;
-      socket.close();
-    }
-  };
+    },
+    onConnectionChange: handlers.onConnectionChange,
+  });
 }

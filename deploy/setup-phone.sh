@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+#
+# setup-phone.sh
+# iPhone text popups on the Pi, over Bluetooth.
+#
+# Installs ancs4linux (https://github.com/pzmarzly/ancs4linux), which talks to the iPhone
+# with Apple Notification Center Service, the same protocol smartwatches use, plus
+# phone-bridge.py, which hands each notification to the backend. Everything starts at
+# boot.
+#
+# Run from the deployed app folder, with sudo:
+#   cd ~/spotify-controller && sudo bash setup-phone.sh
+#
+# Then pair the phone once (see the end of this script's output), set
+# Phone:Enabled to true in appsettings.Production.json, and reboot.
+#
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Run this with sudo: sudo bash $0" >&2
+    exit 1
+fi
+
+APP_USER="${SUDO_USER:-}"
+if [ -z "$APP_USER" ] || [ "$APP_USER" = root ]; then
+    echo "Run this with sudo from your own user, not as root directly." >&2
+    exit 1
+fi
+
+APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+PREFIX=/opt/ancs4linux
+SRC="$PREFIX/src"
+VENV="$PREFIX/venv"
+
+# Pinned to the commit that was reviewed. Update deliberately, after reading the diff.
+ANCS_REPO=https://github.com/pzmarzly/ancs4linux.git
+ANCS_COMMIT=a428bbd
+
+step() { echo "==> $*"; }
+
+step "Installing packages"
+apt-get install -y -qq git bluez python3-venv python3-gi >/dev/null
+
+step "Fetching ancs4linux at $ANCS_COMMIT"
+if [ ! -d "$SRC/.git" ]; then
+    mkdir -p "$PREFIX"
+    git clone -q "$ANCS_REPO" "$SRC"
+fi
+git -C "$SRC" fetch -q origin
+git -C "$SRC" checkout -q "$ANCS_COMMIT"
+
+# ancs4linux asks for PyGObject 3.50, which needs a newer GLib than Debian 12 has. The
+# Pi's own PyGObject (3.42) runs it fine, so the virtualenv reuses it and the package is
+# installed without its pinned dependencies.
+step "Installing ancs4linux into $VENV"
+if [ ! -x "$VENV/bin/python" ]; then
+    python3 -m venv --system-site-packages "$VENV"
+fi
+"$VENV/bin/pip" install -q --no-deps --upgrade "$SRC"
+"$VENV/bin/pip" install -q "dasbus>=1.7,<2" "typer>=0.15,<1"
+ln -sfn "$VENV/bin/ancs4linux-ctl" /usr/local/bin/ancs4linux-ctl
+
+step "Installing D-Bus policy"
+groupadd -f ancs4linux
+install -m 644 "$SRC/autorun/ancs4linux-observer.xml" /etc/dbus-1/system.d/ancs4linux-observer.conf
+install -m 644 "$SRC/autorun/ancs4linux-advertising.xml" /etc/dbus-1/system.d/ancs4linux-advertising.conf
+systemctl reload dbus.service
+
+# The adapter must come up powered at boot, or the phone has nothing to reconnect to.
+step "Configuring Bluetooth"
+MAIN_CONF=/etc/bluetooth/main.conf
+if grep -qE '^\s*#?\s*AutoEnable\s*=' "$MAIN_CONF"; then
+    sed -i -E 's/^\s*#?\s*AutoEnable\s*=.*/AutoEnable=true/' "$MAIN_CONF"
+else
+    printf '\n[Policy]\nAutoEnable=true\n' >> "$MAIN_CONF"
+fi
+
+# Dual mode (classic + LE). Notifications travel over LE, but in LE-only mode the iPhone
+# neither reconnects by itself nor connects when tapped in Settings.
+if grep -qE '^\s*#?\s*ControllerMode\s*=' "$MAIN_CONF"; then
+    sed -i -E 's/^\s*#?\s*ControllerMode\s*=.*/ControllerMode = dual/' "$MAIN_CONF"
+fi
+
+# No Bluetooth audio. The Pi has no speaker, and with audio profiles on, the paired iPhone
+# connects as if to a headset and routes its sounds (alarms, media, calls) to the Pi.
+step "Turning off Bluetooth audio"
+WP_DIR="/home/$APP_USER/.config/wireplumber/bluetooth.lua.d"
+install -d -o "$APP_USER" -g "$APP_USER" "/home/$APP_USER/.config/wireplumber" "$WP_DIR"
+cat > "$WP_DIR/80-pc-hub-no-bt-audio.lua" <<'EOF'
+-- PC Hub: no Bluetooth audio. The Pi has no speaker, and with audio on, the paired
+-- iPhone connects as if to a headset and routes its sounds here.
+bluez_monitor.enabled = false
+EOF
+chown "$APP_USER:$APP_USER" "$WP_DIR/80-pc-hub-no-bt-audio.lua"
+
+# After a boot the adapter is powered but not connectable, so the paired iPhone cannot
+# reconnect. Once connectable, it reconnects by itself within seconds.
+step "Keeping Bluetooth connectable at boot"
+cat > /etc/systemd/system/pc-hub-bt-connectable.service <<'EOF'
+[Unit]
+Description=PC Hub: keep Bluetooth connectable so the paired iPhone can reconnect
+After=bluetooth.service ancs4linux-advertising.service
+Requires=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 3
+ExecStart=/usr/bin/btmgmt connectable on
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+step "Installing services"
+install -m 644 "$SRC/autorun/ancs4linux-observer.service" /etc/systemd/system/ancs4linux-observer.service
+install -m 644 "$SRC/autorun/ancs4linux-advertising.service" /etc/systemd/system/ancs4linux-advertising.service
+sed -e "s|__APP_USER__|$APP_USER|g" -e "s|__APP_DIR__|$APP_DIR|g" \
+    "$APP_DIR/phone-bridge.service" > /etc/systemd/system/phone-bridge.service
+chmod 644 /etc/systemd/system/phone-bridge.service
+
+systemctl daemon-reload
+systemctl enable -q ancs4linux-observer.service ancs4linux-advertising.service phone-bridge.service pc-hub-bt-connectable.service
+systemctl restart ancs4linux-observer.service ancs4linux-advertising.service phone-bridge.service
+
+echo ""
+echo "==> Done. Services:"
+systemctl --no-pager --lines=0 status ancs4linux-observer ancs4linux-advertising phone-bridge | grep -E '●|Active:' || true
+
+HCI=$(ancs4linux-ctl get-all-hci | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])')
+echo ""
+echo "To pair a phone (once):"
+echo "  sudo ancs4linux-ctl enable-advertising --hci-address $HCI --name \"PC Hub\""
+echo "  On the iPhone: Settings > Bluetooth > PC Hub, then allow notifications."
+echo "  sudo ancs4linux-ctl disable-advertising --hci-address $HCI"
+echo ""
+echo "Then set Phone:Enabled to true in appsettings.Production.json and reboot the Pi:"
+echo "  sudo reboot"
+echo "A reboot rather than service restarts: restarting bluetoothd under a live"
+echo "connection has left the Bluetooth stack unable to be found until the next boot."

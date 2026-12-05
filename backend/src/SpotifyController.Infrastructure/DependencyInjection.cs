@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SpotifyController.Core.Configuration;
 using SpotifyController.Core.Interfaces;
 using SpotifyController.Infrastructure.Discord;
+using SpotifyController.Infrastructure.Phone;
 using SpotifyController.Infrastructure.Services;
 using SpotifyController.Infrastructure.Session;
 
@@ -76,6 +77,13 @@ public static class DependencyInjection
 
         services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>()
             .AddStandardResilienceHandler();
+
+        // iPhone notifications relayed over Bluetooth. Always registered, so the bridge's
+        // posts get an honest "disabled" instead of a 404.
+        services.AddOptions<PhoneOptions>()
+            .Bind(configuration.GetSection(PhoneOptions.SectionName));
+        services.AddSingleton<IContactPhotoStore, ContactPhotoStore>();
+        services.AddSingleton<IPhoneNotificationHub, PhoneNotificationHub>();
 
         // Discord call control. Always registered, so the endpoints can answer honestly
         // ("disabled") instead of 404; the options are only validated when enabled.
