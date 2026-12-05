@@ -58,10 +58,19 @@ export function moveTile(tiles: TileSetting[], index: number, delta: -1 | 1): Ti
   return next;
 }
 
-/** Shows or hides a tile. The last shown tile can't be hidden: home would have none. */
+/**
+ * Whether a tile is the last one home would always show, which can't be hidden.
+ * Discord doesn't count: it shows only during a call.
+ */
+export function isLastAlwaysShown(tiles: TileSetting[], id: TileId): boolean {
+  const always = tiles.filter((t) => t.visible && t.id !== "discord");
+  return always.length === 1 && always[0].id === id;
+}
+
+/** Shows or hides a tile. The last always-shown tile can't be hidden: home would have none. */
 export function toggleTile(tiles: TileSetting[], id: TileId): TileSetting[] {
   const tile = tiles.find((t) => t.id === id);
-  if (!tile || (tile.visible && tiles.filter((t) => t.visible).length === 1)) {
+  if (!tile || (tile.visible && isLastAlwaysShown(tiles, id))) {
     return tiles;
   }
 

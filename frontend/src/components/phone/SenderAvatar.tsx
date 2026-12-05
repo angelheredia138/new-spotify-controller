@@ -38,7 +38,7 @@ export function SenderAvatar({ name, photoUrl }: SenderAvatarProps) {
       ) : (
         <div
           className="flex h-11 w-11 items-center justify-center rounded-full text-lg font-semibold text-white"
-          style={{ backgroundColor: initials ? avatarColor(name) : "#6b7280" }}
+          style={{ backgroundColor: initials ? avatarColor(name) : "var(--color-gray-500)" }}
         >
           {initials || <User className="h-6 w-6" />}
         </div>

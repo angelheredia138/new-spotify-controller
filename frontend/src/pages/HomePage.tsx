@@ -10,7 +10,7 @@ import { chooseNowPlaying, currentOutput, displayTile, nextOutput, outputName, p
 import { artworkSrc } from "../services/pcService";
 import { Clock, WeatherNow } from "../components/home/ClockWeather";
 import { HubTile } from "../components/home/HubTile";
-import { DiscordTile } from "../components/home/DiscordTile";
+import { DiscordTile, useDiscordTileShown } from "../components/home/DiscordTile";
 import { NowPlayingTile } from "../components/home/NowPlayingTile";
 import { outputIcon } from "../components/audio/OutputList";
 import { DiscordLayer } from "../components/discord/DiscordLayer";
@@ -23,8 +23,8 @@ import { useSettings } from "../context/SettingsContext";
 import { visibleTileIds } from "../utils/themes";
 import type { TileId } from "../models/settings";
 
-/** Grid classes by how many tiles show (spelled out so Tailwind keeps them). */
-const TILE_COLUMNS = ["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4", "grid-cols-5"];
+/** The in-call Discord tile's width against the others: room for its three buttons. */
+const DISCORD_TILE_WIDTH = "1.6fr";
 
 /**
  * The home screen.
@@ -134,7 +134,10 @@ export function HomePage() {
       />
     ),
   };
-  const shownTiles = visibleTileIds(settings.tiles);
+  // Discord's tile is there only during a call.
+  const inCall = useDiscordTileShown();
+  const shownTiles = visibleTileIds(settings.tiles).filter((id) => id !== "discord" || inCall);
+  const columns = shownTiles.map((id) => (id === "discord" ? DISCORD_TILE_WIDTH : "1fr")).join(" ");
 
   return (
     <div className="relative flex h-screen w-full flex-col overflow-hidden hub-bg">
@@ -192,7 +195,7 @@ export function HomePage() {
           </div>
         )}
 
-        <div className={`grid gap-3 ${TILE_COLUMNS[shownTiles.length]}`}>
+        <div className="grid gap-3" style={{ gridTemplateColumns: columns }}>
           {shownTiles.map((id) => (
             <Fragment key={id}>{tiles[id]}</Fragment>
           ))}

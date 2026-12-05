@@ -143,7 +143,7 @@ export function AddPhotoPage() {
         <div className="flex flex-col gap-4">
           <input
             className={inputClass}
-            placeholder="Name, e.g. kit ♡"
+            placeholder="Name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={64}

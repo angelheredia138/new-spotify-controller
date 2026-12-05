@@ -102,34 +102,3 @@ export function callHealth(
   if (connecting) return { health: "connecting", label: connecting };
   return { health: "good", label: "Connected" };
 }
-
-/**
- * The Discord tile's second line while not in a call: whether Discord can be reached,
- * in as few words as fit under a tile.
- */
-export function idleTileDetail(state: DiscordState | null, isDisabled: boolean): string {
-  if (isDisabled) return "Off";
-  if (!state) return "Connecting…";
-
-  switch (state.agent.link) {
-    case "offline":
-      return "Agent off";
-    case "lost":
-      return "PC off";
-    case "disabled":
-      return "Off";
-  }
-
-  switch (state.agent.discord) {
-    case "ready":
-      return "No call";
-    case "notRunning":
-      return "Not open";
-    case "needsAuthorization":
-    case "scopeRevoked":
-      return "Needs setup";
-    case "connecting":
-    case "unknown":
-      return "Connecting…";
-  }
-}

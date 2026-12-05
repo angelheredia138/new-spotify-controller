@@ -53,9 +53,9 @@ export function VolumeControl({
    * Inline gradient for the slider track fill effect. A mute that keeps the volume
    * (Windows' own) greys the fill, so a muted app doesn't look full on.
    */
-  const fill = isMuted ? "#6B7280" : "var(--color-accent)";
+  const fill = isMuted ? "var(--color-gray-500)" : "var(--color-accent)";
   const sliderBackground = {
-    background: `linear-gradient(to right, ${fill} 0%, ${fill} ${volume}%, #4B5563 ${volume}%, #4B5563 100%)`,
+    background: `linear-gradient(to right, ${fill} 0%, ${fill} ${volume}%, var(--color-gray-600) ${volume}%, var(--color-gray-600) 100%)`,
   };
 
   return (

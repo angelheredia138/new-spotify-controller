@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DiscordCall, DiscordIncomingCall, DiscordParticipant, DiscordState, DiscordUser } from "../models/discord";
+import type { DiscordCall, DiscordIncomingCall, DiscordParticipant, DiscordUser } from "../models/discord";
 import {
   callTitle,
   incomingCallLabel,
@@ -7,7 +7,6 @@ import {
   ongoingCallTitle,
   visibleRows,
   callHealth,
-  idleTileDetail,
 } from "./discordCall";
 
 function user(id: string, displayName: string): DiscordUser {
@@ -122,36 +121,5 @@ describe("callHealth", () => {
 
   it("is stale whenever the Pi isn't live, whatever Discord last said", () => {
     expect(callHealth("voiceConnected", false).health).toBe("stale");
-  });
-});
-
-describe("idleTileDetail", () => {
-  function state(link: DiscordState["agent"]["link"], discord: DiscordState["agent"]["discord"]): DiscordState {
-    return {
-      agent: { link, discord } as DiscordState["agent"],
-      isStale: false,
-      selfMute: false,
-      selfDeaf: false,
-      connectionState: "disconnected",
-      call: null,
-      incomingCall: null,
-      ongoingCalls: [],
-    } as DiscordState;
-  }
-
-  it("says there's no call when Discord is ready", () => {
-    expect(idleTileDetail(state("connected", "ready"), false)).toBe("No call");
-  });
-
-  it("says why Discord can't be reached", () => {
-    expect(idleTileDetail(state("offline", "unknown"), false)).toBe("Agent off");
-    expect(idleTileDetail(state("lost", "ready"), false)).toBe("PC off");
-    expect(idleTileDetail(state("connected", "notRunning"), false)).toBe("Not open");
-    expect(idleTileDetail(state("connected", "needsAuthorization"), false)).toBe("Needs setup");
-  });
-
-  it("says off when Discord control is disabled, and connecting before the first push", () => {
-    expect(idleTileDetail(null, true)).toBe("Off");
-    expect(idleTileDetail(null, false)).toBe("Connecting…");
   });
 });

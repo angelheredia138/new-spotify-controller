@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, Monitor, Music, Phone, Power, Volume2, type LucideIcon } from "lucide-react";
 import { useSettings } from "../../context/SettingsContext";
 import type { TileId } from "../../models/settings";
-import { moveTile, toggleTile } from "../../utils/themes";
+import { isLastAlwaysShown, moveTile, toggleTile } from "../../utils/themes";
 import { Toggle } from "./Toggle";
 
 const TILE_INFO: Record<TileId, { name: string; icon: LucideIcon }> = {
@@ -15,11 +15,13 @@ const TILE_INFO: Record<TileId, { name: string; icon: LucideIcon }> = {
 const arrowClass =
   "flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors active:bg-white/20 disabled:opacity-25 focus:outline-none focus:ring-2 focus:ring-accent";
 
-/** The home tiles: shown or hidden, and their order (left to right). */
+/**
+ * The home tiles: shown or hidden, and their order (left to right). Discord's tile
+ * appears only during a call, wherever it is in the order.
+ */
 export function TilesSection() {
   const { settings, update } = useSettings();
   const tiles = settings.tiles;
-  const shownCount = tiles.filter((t) => t.visible).length;
 
   return (
     <ul className="flex flex-col gap-2">
@@ -33,11 +35,14 @@ export function TilesSection() {
             }`}
           >
             <Icon className="h-6 w-6 shrink-0 text-white" strokeWidth={1.75} aria-hidden />
-            <span className="flex-1 font-semibold text-white">{name}</span>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-white">{name}</p>
+              {tile.id === "discord" && <p className="text-xs text-gray-400">Only during a call</p>}
+            </div>
             <Toggle
               checked={tile.visible}
               onChange={() => void update({ ...settings, tiles: toggleTile(tiles, tile.id) })}
-              disabled={tile.visible && shownCount === 1}
+              disabled={tile.visible && isLastAlwaysShown(tiles, tile.id)}
               label={`Show the ${name} tile`}
             />
             <button

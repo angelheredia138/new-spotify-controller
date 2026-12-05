@@ -24,7 +24,8 @@ interface HubTileProps {
 }
 
 /**
- * One square home-screen tile. A tile either opens a screen or acts on the spot; one
+ * One slim home-screen tile: icon on the left, label and state beside it. A tile
+ * either opens a screen or acts on the spot; one
  * with nothing to do yet is dimmed, so the layout can be judged before every feature
  * exists.
  */
@@ -71,25 +72,25 @@ export function HubTile({ icon: Icon, label, detail, onClick, onMore, moreLabel,
         onPointerCancel={cancelPress}
         onContextMenu={(e) => onMore && e.preventDefault()}
         disabled={!onClick}
-        className={`flex h-28 w-full flex-col justify-between rounded-2xl p-4 text-left ring-1 transition-transform select-none active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
+        className={`flex h-18 w-full items-center gap-3 rounded-2xl px-3.5 text-left ring-1 transition-transform select-none active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
           isActive ? "bg-accent/15 ring-accent/40" : "bg-white/[0.07] ring-white/10"
         }`}
       >
-        <Icon className={`h-7 w-7 ${isActive ? "text-accent-light" : "text-white"}`} strokeWidth={1.75} aria-hidden />
+        <Icon className={`h-6 w-6 shrink-0 ${isActive ? "text-accent-light" : "text-white"}`} strokeWidth={1.75} aria-hidden />
         <div className="min-w-0">
-          <p className="truncate font-semibold text-white">{label}</p>
+          <p className="truncate text-[15px] font-semibold leading-5 text-white">{label}</p>
           {detail && <p className="truncate text-xs text-gray-400">{detail}</p>}
         </div>
       </button>
 
       {onMore && (
-        // A finger-sized target in the corner; the icon itself stays small.
+        // A finger-sized target in the corner, above the label's line; the icon stays small.
         <button
           onClick={onMore}
-          className="absolute right-0 top-0 flex h-12 w-12 items-start justify-end rounded-tr-2xl p-2.5 text-gray-400 transition-colors hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
+          className="absolute right-0 top-0 flex h-10 w-10 items-start justify-end rounded-tr-2xl p-1.5 text-gray-400 transition-colors hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
           aria-label={moreLabel ?? `${label} settings`}
         >
-          <MoreHorizontal className="h-5 w-5" aria-hidden />
+          <MoreHorizontal className="h-4 w-4" aria-hidden />
         </button>
       )}
     </div>

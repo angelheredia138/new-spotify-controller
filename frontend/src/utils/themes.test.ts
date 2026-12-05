@@ -52,6 +52,12 @@ describe("tiles", () => {
     const onlyPower = tiles.map((t) => ({ ...t, visible: t.id === "power" }));
     expect(toggleTile(onlyPower, "power")).toBe(onlyPower);
   });
+
+  it("doesn't count Discord, which shows only during calls", () => {
+    const powerAndDiscord = tiles.map((t) => ({ ...t, visible: t.id === "power" || t.id === "discord" }));
+    expect(toggleTile(powerAndDiscord, "power")).toBe(powerAndDiscord);
+    expect(visibleTileIds(toggleTile(powerAndDiscord, "discord"))).toEqual(["power"]);
+  });
 });
 
 describe("album tint", () => {
