@@ -28,8 +28,12 @@ Windows agent on the PC.
 - **iPhone texts:** popups over Bluetooth (Apple Notification Center Service), with
   contact photos, and a missed-texts badge that clears as you read on the phone.
 - **Settings:** eight colour themes (and an optional tint from the playing album art),
-  which tiles show and in what order, contact photos added from your phone by scanning a
-  QR code, and pairing a new phone.
+  the ambient-mode delay, which tiles show and in what order, contact photos added from
+  your phone by scanning a QR code (crop to a circle, rename, replace), and pairing a new
+  phone. Settings live on the Pi, so they survive a kiosk reset.
+- **Built for a finger:** swipe to scroll everywhere, no text selection, no pinch-zoom
+  or swipe-back, and big touch targets (the player's playlist picker is a scrollable
+  sheet of covers).
 
 ## How it fits together
 
@@ -132,7 +136,9 @@ ssh <user>@raspberrypi.local 'cd ~/pc-hub && sudo bash setup-pi.sh'
 ```
 
 `setup-pi.sh` installs the `pc-hub` systemd service and, optionally, the Chromium kiosk
-autostart (`pc-hub-kiosk.desktop`). Then create `~/pc-hub/appsettings.Production.json`
+autostart (`pc-hub-kiosk.desktop`). With the kiosk it also turns off labwc's
+touch-to-mouse emulation, so Chromium gets real touch and swipes scroll (this needs the
+reboot below). Then create `~/pc-hub/appsettings.Production.json`
 on the Pi (gitignored) with your Spotify credentials and
 `"RedirectUri": "http://127.0.0.1:5000/callback"`, register that same URI in the Spotify
 dashboard, and reboot.
@@ -192,6 +198,9 @@ To force a fresh login: `sudo systemctl stop pc-hub && rm ~/pc-hub/data/session.
 - **The kiosk shows a connection-refused page after boot.** The kiosk entry waits up to
   60 s for `/api/health`; if it still fails, check
   `sudo journalctl -u pc-hub -n 50`.
+- **Dragging selects text or won't scroll.** The touchscreen is being sent as a mouse:
+  set `mouseEmulation="no"` on the `<touch>` line in `~/.config/labwc/rc.xml` and reboot
+  (`setup-pi.sh` does this).
 - **Discord tile says the agent is off.** Check the `PcHubAgent` Scheduled Task on the PC
   and its logs in `%LOCALAPPDATA%\PcHubAgent\logs`.
 - **Texts stopped arriving.** Reboot the Pi rather than restarting Bluetooth; see
