@@ -11,6 +11,11 @@ interface VolumeControlProps {
   onVolumeChange: (newVolume: number) => void;
   /** Called when the mute/unmute button is clicked. */
   onMuteToggle: () => void;
+  /**
+   * "compact" is the slim hover-revealed slider of the player; "touch" is thicker with
+   * an always-visible thumb, for dragging with a finger on the home screen.
+   */
+  variant?: "compact" | "touch";
 }
 
 /**
@@ -25,7 +30,9 @@ export function VolumeControl({
   isMuted,
   onVolumeChange,
   onMuteToggle,
+  variant = "compact",
 }: VolumeControlProps) {
+  const isTouch = variant === "touch";
   const handleChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
       onVolumeChange(Number(e.target.value));
@@ -39,7 +46,7 @@ export function VolumeControl({
   };
 
   return (
-    <div className="flex items-center gap-2">
+    <div className={`flex items-center ${isTouch ? "gap-3" : "gap-2"}`}>
       {/* Mute / unmute button */}
       <button
         onClick={onMuteToggle}
@@ -60,7 +67,7 @@ export function VolumeControl({
         max={100}
         value={volume}
         onChange={handleChange}
-        className="volume-slider h-1 w-24 cursor-pointer appearance-none rounded-full outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+        className={`${isTouch ? "volume-slider-touch h-2 w-36" : "volume-slider h-1 w-24"} cursor-pointer appearance-none rounded-full outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black`}
         style={sliderBackground}
         aria-label="Volume"
       />

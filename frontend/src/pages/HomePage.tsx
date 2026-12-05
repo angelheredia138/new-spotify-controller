@@ -2,24 +2,27 @@ import { useNavigate } from "react-router-dom";
 import { Headphones, Monitor, Music, Phone, Power } from "lucide-react";
 import { usePlayback } from "../hooks/usePlayback";
 import { usePlaybackSync } from "../hooks/usePlaybackSync";
-import { ClockWeather } from "../components/home/ClockWeather";
+import { useVolumeControl } from "../hooks/useVolumeControl";
+import { Clock, WeatherNow } from "../components/home/ClockWeather";
 import { HubTile } from "../components/home/HubTile";
 import { NowPlayingTile } from "../components/home/NowPlayingTile";
 import { DiscordLayer } from "../components/discord/DiscordLayer";
 import { ErrorMessage } from "../components/ErrorMessage";
 
 /**
- * The home screen: clock and weather on top, what's playing (only while something is),
- * and a row of tiles that open each part of the hub.
+ * The home screen.
  *
- * Discord sits on top exactly as it does on the player, so calls and message toasts
- * reach the user whichever screen is showing.
+ * The top edge is a status row: Discord (calls, message toasts) in the top-left corner
+ * exactly as on the player, the weather in the top-right. The clock sits centred in the
+ * open space below it, where a call box can never cover it. What's playing (only while
+ * something is) and the tiles sit along the bottom.
  */
 export function HomePage() {
   const navigate = useNavigate();
   const {
     currentTrack,
     isPlaying,
+    volumePercent,
     error,
     play,
     pause,
@@ -31,10 +34,13 @@ export function HomePage() {
   // Keep "what's playing" current while home is showing.
   usePlaybackSync();
 
+  const { volume, isMuted, onVolumeChange, onMuteToggle } =
+    useVolumeControl(volumePercent);
+
   const openPlayer = () => navigate("/media");
 
   return (
-    <div className="relative flex h-screen w-full flex-col overflow-hidden bg-black bg-[radial-gradient(ellipse_at_top_left,#1f2937_0%,#000_65%)]">
+    <div className="relative flex h-screen w-full flex-col overflow-hidden bg-black bg-[radial-gradient(ellipse_at_top,#1f2937_0%,#000_70%)]">
       <div className="relative z-20 flex h-full flex-col p-6">
         <DiscordLayer>
           {error && (
@@ -46,10 +52,14 @@ export function HomePage() {
           )}
         </DiscordLayer>
 
-        <ClockWeather />
+        <div className="absolute right-6 top-5">
+          <WeatherNow />
+        </div>
 
-        {/* Pushes what's playing and the tiles to the bottom. */}
-        <div className="flex-1" />
+        {/* The clock, centred in whatever space the bottom row leaves. */}
+        <div className="flex flex-1 items-center justify-center pt-8">
+          <Clock />
+        </div>
 
         {currentTrack && (
           <div className="mb-3">
@@ -60,6 +70,10 @@ export function HomePage() {
               onPlay={play}
               onPause={pause}
               onSkipNext={skipNext}
+              volume={volume}
+              isMuted={isMuted}
+              onVolumeChange={onVolumeChange}
+              onMuteToggle={onMuteToggle}
             />
           </div>
         )}

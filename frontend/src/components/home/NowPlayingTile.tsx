@@ -1,5 +1,6 @@
 import { Music, Pause, Play, SkipForward } from "lucide-react";
 import type { CurrentTrack } from "../../models/playback";
+import { VolumeControl } from "../playback/VolumeControl";
 
 /** Props for the NowPlayingTile component. */
 interface NowPlayingTileProps {
@@ -9,11 +10,16 @@ interface NowPlayingTileProps {
   onPlay: () => void;
   onPause: () => void;
   onSkipNext: () => void;
+  /** Spotify volume, 0–100. */
+  volume: number;
+  isMuted: boolean;
+  onVolumeChange: (volume: number) => void;
+  onMuteToggle: () => void;
 }
 
 /**
  * The wide home-screen tile for what's playing: artwork, title and artist (tap to open
- * the full player) with play/pause and next on the right.
+ * the full player), play/pause and next, and a finger-sized volume slider.
  */
 export function NowPlayingTile({
   track,
@@ -22,6 +28,10 @@ export function NowPlayingTile({
   onPlay,
   onPause,
   onSkipNext,
+  volume,
+  isMuted,
+  onVolumeChange,
+  onMuteToggle,
 }: NowPlayingTileProps) {
   return (
     <div className="flex items-center gap-3 rounded-2xl bg-white/[0.07] p-3 ring-1 ring-white/10">
@@ -68,6 +78,16 @@ export function NowPlayingTile({
       >
         <SkipForward className="h-6 w-6" fill="currentColor" />
       </button>
+
+      <div className="shrink-0 pl-1 pr-2">
+        <VolumeControl
+          volume={volume}
+          isMuted={isMuted}
+          onVolumeChange={onVolumeChange}
+          onMuteToggle={onMuteToggle}
+          variant="touch"
+        />
+      </div>
     </div>
   );
 }
