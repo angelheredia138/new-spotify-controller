@@ -49,7 +49,7 @@ export function PowerSheet({ onClose, onGoodnight }: PowerSheetProps) {
           </div>
           <button
             onClick={onClose}
-            className="rounded-full p-3 text-gray-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
+            className="rounded-full p-3 text-gray-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
             aria-label="Close"
           >
             <X className="h-6 w-6" />
@@ -61,7 +61,7 @@ export function PowerSheet({ onClose, onGoodnight }: PowerSheetProps) {
             <>
               <button
                 onClick={() => run(pc.lock)}
-                className="flex h-16 items-center gap-3 rounded-xl bg-white/[0.07] px-4 text-left ring-1 ring-white/10 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-green-500"
+                className="flex h-16 items-center gap-3 rounded-xl bg-white/[0.07] px-4 text-left ring-1 ring-white/10 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-accent"
               >
                 <Lock className="h-6 w-6 text-gray-200" aria-hidden />
                 <span className="font-semibold text-white">Lock</span>
@@ -73,9 +73,9 @@ export function PowerSheet({ onClose, onGoodnight }: PowerSheetProps) {
             <button
               onClick={() => run(pc.wake)}
               disabled={!tile.tapWakes}
-              className="col-span-2 flex h-16 items-center gap-3 rounded-xl bg-green-500/15 px-4 text-left ring-1 ring-green-500/40 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-40"
+              className="col-span-2 flex h-16 items-center gap-3 rounded-xl bg-accent/15 px-4 text-left ring-1 ring-accent/40 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40"
             >
-              <Power className="h-6 w-6 text-green-400" aria-hidden />
+              <Power className="h-6 w-6 text-accent-light" aria-hidden />
               <span className="font-semibold text-white">
                 {tile.kind === "waking" ? "Waking the PC…" : "Turn on PC"}
               </span>

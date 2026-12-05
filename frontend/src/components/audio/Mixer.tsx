@@ -111,7 +111,7 @@ function MixerRow({ session, onChanged }: { session: PcAudioSession; onChanged: 
     <li className="rounded-xl bg-white/[0.05] px-3 py-2 ring-1 ring-white/10">
       <div className="mb-1 flex items-center gap-2">
         <span
-          className={`h-2 w-2 shrink-0 rounded-full ${session.isActive ? "bg-green-400" : "bg-gray-600"}`}
+          className={`h-2 w-2 shrink-0 rounded-full ${session.isActive ? "bg-accent-light" : "bg-gray-600"}`}
           aria-label={session.isActive ? "Playing" : "Quiet"}
         />
         <p className="truncate text-sm font-medium text-white">{session.name}</p>

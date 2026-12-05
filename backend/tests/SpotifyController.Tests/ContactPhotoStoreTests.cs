@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SpotifyController.Core.Configuration;
+using SpotifyController.Core.Exceptions;
 using SpotifyController.Infrastructure.Phone;
 using Xunit;
 
@@ -107,5 +108,97 @@ public sealed class ContactPhotoStoreTests : IDisposable
     public void NormalizesNames(string name, string expected)
     {
         Assert.Equal(expected, ContactPhotoStore.NormalizeName(name));
+    }
+
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+    private string ManifestText() => File.ReadAllText(Path.Combine(Folder, ContactPhotoStore.ManifestFileName));
+
+    [Fact]
+    public void ListsContactsInManifestOrder()
+    {
+        var store = CreateStore("""{ "kit ♡": "kit.png", "Alex": "alex.png" }""");
+
+        Assert.Equal(["kit ♡", "Alex"], store.List().Select(c => c.Name));
+    }
+
+    [Fact]
+    public void AddsAPhotoAndFindsItBySender()
+    {
+        var store = CreateStore("""{ "kit ♡": "kit.png" }""");
+
+        var added = store.Add("  Alex ✨ ", Png);
+
+        Assert.Equal("Alex ✨", added.Name);
+        Assert.Matches("^contact-[0-9a-f]{8}\\.png$", added.FileName);
+        Assert.Equal(added.FileName, store.FindPhoto("alex"));
+        Assert.NotNull(store.Resolve(added.FileName));
+        Assert.Contains("Alex ✨", ManifestText());
+        Assert.Equal(["kit ♡", "Alex ✨"], store.List().Select(c => c.Name));
+    }
+
+    [Fact]
+    public void AddingAMatchingNameReplacesThePhotoAndDeletesTheOldFile()
+    {
+        var store = CreateStore("""{ "kit ♡": "kit.png" }""");
+
+        var added = store.Add("Kit ❤️", Png);
+
+        Assert.Single(store.List());
+        Assert.Equal("Kit ❤️", store.List()[0].Name);
+        Assert.Equal(added.FileName, store.FindPhoto("kit ♡"));
+        Assert.False(File.Exists(Path.Combine(Folder, "kit.png")));
+    }
+
+    [Theory]
+    [InlineData("♡ ♡")]
+    [InlineData("   ")]
+    public void RefusesANameWithoutLetters(string name)
+    {
+        var store = CreateStore("{}");
+
+        Assert.Throws<ContactPhotoException>(() => store.Add(name, Png));
+    }
+
+    [Fact]
+    public void RefusesSomethingThatIsNotAPicture()
+    {
+        var store = CreateStore("{}");
+
+        Assert.Throws<ContactPhotoException>(() => store.Add("Alex", "<svg></svg>"u8.ToArray()));
+    }
+
+    [Fact]
+    public void RenamesKeepingThePhoto()
+    {
+        var store = CreateStore("""{ "kit ♡": "kit.png", "Alex": "alex.png" }""");
+
+        Assert.True(store.Rename("kit ♡", "Kitty"));
+
+        Assert.Equal("kit.png", store.FindPhoto("kitty"));
+        Assert.Null(store.FindPhoto("kit"));
+        Assert.False(store.Rename("nobody", "Someone"));
+        Assert.Throws<ContactPhotoException>(() => store.Rename("Kitty", "alex"));
+    }
+
+    [Fact]
+    public void RemovesAContactAndItsPhoto()
+    {
+        var store = CreateStore("""{ "kit ♡": "kit.png" }""");
+
+        Assert.True(store.Remove("kit ♡"));
+
+        Assert.Empty(store.List());
+        Assert.False(File.Exists(Path.Combine(Folder, "kit.png")));
+        Assert.False(store.Remove("kit ♡"));
+    }
+
+    [Fact]
+    public void RecognizesPicturesByTheirFirstBytes()
+    {
+        Assert.Equal(".png", ContactPhotoStore.ImageExtension(Png));
+        Assert.Equal(".jpg", ContactPhotoStore.ImageExtension(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }));
+        Assert.Equal(".webp", ContactPhotoStore.ImageExtension("RIFF\0\0\0\0WEBPVP8 "u8));
+        Assert.Null(ContactPhotoStore.ImageExtension("GIF89a"u8));
     }
 }

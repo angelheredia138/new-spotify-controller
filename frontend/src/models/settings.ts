@@ -1,0 +1,50 @@
+// Models for the hub's settings screen.
+
+/** The home tiles, by id. */
+export type TileId = "music" | "discord" | "audio" | "display" | "power";
+
+/** One home tile: which, and whether it shows. */
+export interface TileSetting {
+  id: TileId;
+  visible: boolean;
+}
+
+/** The hub's own settings, kept on the Pi. */
+export interface HubSettings {
+  /** The colour theme's id (utils/themes.ts). */
+  theme: string;
+  /** Whether the home background takes its colour from what's playing. */
+  albumTint: boolean;
+  /** The home tiles in display order. */
+  tiles: TileSetting[];
+}
+
+/** One contact photo on the Pi. */
+export interface ContactPhoto {
+  /** The contact's name as the phone shows it. */
+  name: string;
+  /** The photo's file, served at /api/phone/contacts/{fileName}. */
+  fileName: string;
+}
+
+/** A link for a phone to add contact photos. */
+export interface UploadLink {
+  url: string;
+  /** ISO 8601. */
+  expiresAt: string;
+  /** The link as a QR code, an SVG document. */
+  qrSvg: string;
+}
+
+/** The phone's Bluetooth link. */
+export interface PhoneLinkStatus {
+  /** Whether Bluetooth can be asked at all (false off the Pi). */
+  isAvailable: boolean;
+  /** The connected phone's name, or null. */
+  connectedDevice: string | null;
+  pairedCount: number;
+  /** While pairing: when advertising stops (ISO 8601). */
+  pairingUntil: string | null;
+  /** The phone that paired during the last pairing window. */
+  justPaired: string | null;
+}

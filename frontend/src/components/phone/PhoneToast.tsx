@@ -52,7 +52,7 @@ export function PhoneToast({ toast, onRemove }: PhoneToastProps) {
                     e.stopPropagation();
                     leave();
                   }}
-                  className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
                   aria-label="Dismiss text"
                 >
                   <X className="h-4 w-4" />

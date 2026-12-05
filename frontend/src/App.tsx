@@ -4,11 +4,14 @@ import { PlaybackProvider } from "./context/PlaybackContext";
 import { DiscordProvider } from "./context/DiscordContext";
 import { PcProvider } from "./context/PcContext";
 import { PhoneProvider } from "./context/PhoneContext";
+import { SettingsProvider } from "./context/SettingsContext";
 import { LoginPage } from "./pages/LoginPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { PlaybackPage } from "./pages/PlaybackPage";
 import { HomePage } from "./pages/HomePage";
 import { AudioPage } from "./pages/AudioPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { AddPhotoPage } from "./pages/AddPhotoPage";
 import { PhoneToasts } from "./components/phone/PhoneToasts";
 import { LoadingSpinner } from "./components/LoadingSpinner";
 
@@ -82,6 +85,17 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/settings"
+        element={
+          <ProtectedRoute>
+            <SettingsPage />
+          </ProtectedRoute>
+        }
+      />
+      {/* Opened on a phone from the settings screen's QR code: no login there; the
+          link's token is the key. */}
+      <Route path="/add-photo/:token" element={<AddPhotoPage />} />
       {/* Catch-all redirect */}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -99,18 +113,20 @@ function PhoneLayer() {
 function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <PlaybackProvider>
-          <DiscordProvider>
-            <PcProvider>
-              <PhoneProvider>
-                <AppRoutes />
-                <PhoneLayer />
-              </PhoneProvider>
-            </PcProvider>
-          </DiscordProvider>
-        </PlaybackProvider>
-      </AuthProvider>
+      <SettingsProvider>
+        <AuthProvider>
+          <PlaybackProvider>
+            <DiscordProvider>
+              <PcProvider>
+                <PhoneProvider>
+                  <AppRoutes />
+                  <PhoneLayer />
+                </PhoneProvider>
+              </PcProvider>
+            </DiscordProvider>
+          </PlaybackProvider>
+        </AuthProvider>
+      </SettingsProvider>
     </BrowserRouter>
   );
 }

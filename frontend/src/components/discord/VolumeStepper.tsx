@@ -65,7 +65,7 @@ export function VolumeStepper({ value, onCommit, disabled = false, label }: Volu
       <button
         onClick={() => step(-STEP)}
         disabled={disabled || shown <= 0}
-        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-800 text-white transition-colors hover:bg-gray-700 active:bg-gray-600 disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-green-500"
+        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-800 text-white transition-colors hover:bg-gray-700 active:bg-gray-600 disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-accent"
         aria-label={`Turn ${label} down`}
       >
         <Minus className="h-5 w-5" />
@@ -80,7 +80,7 @@ export function VolumeStepper({ value, onCommit, disabled = false, label }: Volu
           aria-valuemax={DISCORD_MAX_VOLUME}
           aria-valuenow={shown}
         >
-          <div className="absolute inset-y-0 left-0 rounded-full bg-spotify-green transition-[width] duration-150" style={{ width: `${fill}%` }} />
+          <div className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-150" style={{ width: `${fill}%` }} />
           {/* 100% — Discord's normal volume */}
           <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/50" aria-hidden="true" />
         </div>
@@ -90,7 +90,7 @@ export function VolumeStepper({ value, onCommit, disabled = false, label }: Volu
       <button
         onClick={() => step(STEP)}
         disabled={disabled || shown >= DISCORD_MAX_VOLUME}
-        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-800 text-white transition-colors hover:bg-gray-700 active:bg-gray-600 disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-green-500"
+        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-800 text-white transition-colors hover:bg-gray-700 active:bg-gray-600 disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-accent"
         aria-label={`Turn ${label} up`}
       >
         <Plus className="h-5 w-5" />

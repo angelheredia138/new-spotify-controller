@@ -28,7 +28,7 @@ export function SelfControls({
 }: SelfControlsProps) {
   const micOff = selfMute === true || selfDeaf === true;
   const deafened = selfDeaf === true;
-  const base = `${sizeClassName} flex shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-green-500`;
+  const base = `${sizeClassName} flex shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-accent`;
 
   return (
     <>

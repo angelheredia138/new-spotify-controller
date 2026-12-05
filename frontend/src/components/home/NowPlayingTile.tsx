@@ -65,7 +65,7 @@ export function NowPlayingTile({
       {onOpen ? (
         <button
           onClick={onOpen}
-          className="flex min-w-0 flex-1 items-center gap-4 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-green-500"
+          className="flex min-w-0 flex-1 items-center gap-4 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-accent"
           aria-label={artist ? `Open player: ${title} by ${artist}` : `Open player: ${title}`}
         >
           {details}
@@ -77,7 +77,7 @@ export function NowPlayingTile({
       {onPlayPause && (
         <button
           onClick={onPlayPause}
-          className="shrink-0 rounded-full bg-white p-4 text-black transition-transform active:scale-95 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+          className="shrink-0 rounded-full bg-white p-4 text-black transition-transform active:scale-95 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black"
           aria-label={isPlaying ? "Pause" : "Play"}
         >
           {isPlaying ? <Pause className="h-6 w-6" fill="currentColor" /> : <Play className="h-6 w-6" fill="currentColor" />}
@@ -87,7 +87,7 @@ export function NowPlayingTile({
       {onSkipNext && (
         <button
           onClick={onSkipNext}
-          className="shrink-0 rounded-full p-4 text-gray-300 transition-transform active:scale-95 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
+          className="shrink-0 rounded-full p-4 text-gray-300 transition-transform active:scale-95 hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
           aria-label="Next track"
         >
           <SkipForward className="h-6 w-6" fill="currentColor" />

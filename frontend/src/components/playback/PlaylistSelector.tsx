@@ -59,7 +59,7 @@ export function PlaylistSelector() {
       <select
         value={selectedPlaylistId ?? ""}
         onChange={(e) => void handleChange(e)}
-        className="max-w-[180px] cursor-pointer rounded-md border border-gray-700 bg-black/80 px-2 py-1.5 text-xs text-gray-200 outline-none backdrop-blur-sm transition-colors hover:border-gray-500 focus:border-green-500 focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black sm:max-w-[220px] sm:px-3 sm:text-sm"
+        className="max-w-[180px] cursor-pointer rounded-md border border-gray-700 bg-black/80 px-2 py-1.5 text-xs text-gray-200 outline-none backdrop-blur-sm transition-colors hover:border-gray-500 focus:border-accent focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black sm:max-w-[220px] sm:px-3 sm:text-sm"
         aria-label="Select playlist"
       >
         {playlists.length === 0 && !selectedPlaylistId && (

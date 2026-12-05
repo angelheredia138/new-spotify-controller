@@ -66,7 +66,7 @@ export function CallSheet({
             </div>
             <button
               onClick={onClose}
-              className="flex h-12 w-12 items-center justify-center rounded-full text-gray-300 hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="flex h-12 w-12 items-center justify-center rounded-full text-gray-300 hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-accent"
               aria-label="Close call controls"
               autoFocus
             >

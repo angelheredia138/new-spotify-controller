@@ -42,6 +42,13 @@ public class PhoneOptions
     public string ContactPhotosDirectory { get; set; } = "contacts";
 
     /// <summary>
+    /// The address a phone on the LAN uses to reach the hub, for the "add a contact
+    /// photo" QR code, e.g. <c>http://10.0.0.49:5000</c>. Empty means work it out: the
+    /// Pi's own LAN address and the port the screen is using.
+    /// </summary>
+    public string? PublicBaseUrl { get; set; }
+
+    /// <summary>
     /// Whether the browser stream requires a logged-in session. Texts are private, and
     /// Kestrel listens on every interface; turn this off only for local testing.
     /// </summary>

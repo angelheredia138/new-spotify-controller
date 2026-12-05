@@ -44,14 +44,14 @@ export function MissedTextsSheet({ onClose }: MissedTextsSheetProps) {
             {missed.length > 0 && (
               <button
                 onClick={clear}
-                className="rounded-full px-4 py-2.5 text-sm font-semibold text-gray-300 ring-1 ring-white/15 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                className="rounded-full px-4 py-2.5 text-sm font-semibold text-gray-300 ring-1 ring-white/15 hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
               >
                 Clear
               </button>
             )}
             <button
               onClick={onClose}
-              className="rounded-full p-3 text-gray-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="rounded-full p-3 text-gray-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
               aria-label="Close"
             >
               <X className="h-6 w-6" />

@@ -71,11 +71,11 @@ export function HubTile({ icon: Icon, label, detail, onClick, onMore, moreLabel,
         onPointerCancel={cancelPress}
         onContextMenu={(e) => onMore && e.preventDefault()}
         disabled={!onClick}
-        className={`flex h-28 w-full flex-col justify-between rounded-2xl p-4 text-left ring-1 transition-transform select-none active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-40 disabled:active:scale-100 ${
-          isActive ? "bg-green-500/15 ring-green-500/40" : "bg-white/[0.07] ring-white/10"
+        className={`flex h-28 w-full flex-col justify-between rounded-2xl p-4 text-left ring-1 transition-transform select-none active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
+          isActive ? "bg-accent/15 ring-accent/40" : "bg-white/[0.07] ring-white/10"
         }`}
       >
-        <Icon className={`h-7 w-7 ${isActive ? "text-green-400" : "text-white"}`} strokeWidth={1.75} aria-hidden />
+        <Icon className={`h-7 w-7 ${isActive ? "text-accent-light" : "text-white"}`} strokeWidth={1.75} aria-hidden />
         <div className="min-w-0">
           <p className="truncate font-semibold text-white">{label}</p>
           {detail && <p className="truncate text-xs text-gray-400">{detail}</p>}
@@ -86,7 +86,7 @@ export function HubTile({ icon: Icon, label, detail, onClick, onMore, moreLabel,
         // A finger-sized target in the corner; the icon itself stays small.
         <button
           onClick={onMore}
-          className="absolute right-0 top-0 flex h-12 w-12 items-start justify-end rounded-tr-2xl p-2.5 text-gray-400 transition-colors hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
+          className="absolute right-0 top-0 flex h-12 w-12 items-start justify-end rounded-tr-2xl p-2.5 text-gray-400 transition-colors hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
           aria-label={moreLabel ?? `${label} settings`}
         >
           <MoreHorizontal className="h-5 w-5" aria-hidden />

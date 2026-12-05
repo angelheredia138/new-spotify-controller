@@ -8,6 +8,7 @@ using SpotifyController.Infrastructure.Pc;
 using SpotifyController.Infrastructure.Phone;
 using SpotifyController.Infrastructure.Services;
 using SpotifyController.Infrastructure.Session;
+using SpotifyController.Infrastructure.Settings;
 
 namespace SpotifyController.Infrastructure;
 
@@ -85,6 +86,11 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(PhoneOptions.SectionName));
         services.AddSingleton<IContactPhotoStore, ContactPhotoStore>();
         services.AddSingleton<IPhoneNotificationHub, PhoneNotificationHub>();
+        services.AddSingleton<IPhotoUploadLinks, PhotoUploadLinks>();
+        services.AddSingleton<IPhonePairing, PhonePairing>();
+
+        // The hub's own settings (theme, tiles), in the data folder.
+        services.AddSingleton<IHubSettingsStore, FileHubSettingsStore>();
 
         // Discord call control. Always registered, so the endpoints can answer honestly
         // ("disabled") instead of 404; the options are only validated when enabled.

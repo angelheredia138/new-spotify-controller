@@ -13,7 +13,7 @@ export function UserHeader() {
     <div className="absolute right-4 top-4 flex items-center gap-3">
       <Link
         to="/"
-        className="mr-2 flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+        className="mr-2 flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black"
         aria-label="Home"
       >
         <House className="h-5 w-5" />
@@ -29,7 +29,7 @@ export function UserHeader() {
       <span className="text-sm text-gray-300">{user?.displayName}</span>
       <button
         onClick={logout}
-        className="rounded-full p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+        className="rounded-full p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-white focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black"
         aria-label="Logout"
       >
         <LogOut className="h-4 w-4" />

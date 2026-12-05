@@ -67,7 +67,7 @@ export function MessageToast({ notification, isCompact = false, onDismiss }: Mes
                     e.stopPropagation();
                     leave();
                   }}
-                  className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"
                   aria-label="Dismiss message"
                 >
                   <X className="h-4 w-4" />
@@ -267,7 +267,7 @@ function ToastMedia({ media, sizeClassName, placeholderClassName, isRevealed, on
             e.stopPropagation();
             onReveal();
           }}
-          className="absolute inset-0 flex items-center justify-center bg-black/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-green-500"
+          className="absolute inset-0 flex items-center justify-center bg-black/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent"
           aria-label="Show spoiler"
         >
           <span className="rounded-full bg-black/80 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">

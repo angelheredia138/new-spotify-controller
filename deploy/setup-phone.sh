@@ -73,6 +73,9 @@ ln -sfn "$VENV/bin/ancs4linux-ctl" /usr/local/bin/ancs4linux-ctl
 
 step "Installing D-Bus policy"
 groupadd -f ancs4linux
+# The hub's "Pair a new phone" button runs ancs4linux-ctl as the app's user; the policy
+# admits the ancs4linux group. Takes effect when the hub's service next starts.
+usermod -aG ancs4linux "$APP_USER"
 install -m 644 "$SRC/autorun/ancs4linux-observer.xml" /etc/dbus-1/system.d/ancs4linux-observer.conf
 install -m 644 "$SRC/autorun/ancs4linux-advertising.xml" /etc/dbus-1/system.d/ancs4linux-advertising.conf
 systemctl reload dbus.service
@@ -139,7 +142,8 @@ systemctl --no-pager --lines=0 status ancs4linux-observer ancs4linux-advertising
 
 HCI=$(ancs4linux-ctl get-all-hci | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])')
 echo ""
-echo "To pair a phone (once):"
+echo "To pair a phone: Settings > Phone > Pair a new phone on the hub (hold the clock"
+echo "to open Settings). Or by hand:"
 echo "  sudo ancs4linux-ctl enable-advertising --hci-address $HCI --name \"PC Hub\""
 echo "  On the iPhone: Settings > Bluetooth > PC Hub, then allow notifications."
 echo "  sudo ancs4linux-ctl disable-advertising --hci-address $HCI"

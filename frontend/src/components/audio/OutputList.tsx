@@ -40,18 +40,18 @@ export function OutputList({ outputs, switchingTo, isLive, onSelect }: OutputLis
             <button
               onClick={() => onSelect(output.id)}
               disabled={!isLive || output.isDefault || switchingTo !== null}
-              className={`flex h-14 w-full items-center gap-3 rounded-xl px-4 text-left ring-1 transition-transform active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-green-500 disabled:active:scale-100 ${
-                output.isDefault ? "bg-green-500/15 ring-green-500/40" : "bg-white/[0.07] ring-white/10 disabled:opacity-50"
+              className={`flex h-14 w-full items-center gap-3 rounded-xl px-4 text-left ring-1 transition-transform active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-accent disabled:active:scale-100 ${
+                output.isDefault ? "bg-accent/15 ring-accent/40" : "bg-white/[0.07] ring-white/10 disabled:opacity-50"
               }`}
               aria-pressed={output.isDefault}
             >
-              <Icon className={`h-6 w-6 shrink-0 ${output.isDefault ? "text-green-400" : "text-gray-300"}`} aria-hidden />
+              <Icon className={`h-6 w-6 shrink-0 ${output.isDefault ? "text-accent-light" : "text-gray-300"}`} aria-hidden />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold text-white">{short}</p>
                 {short !== output.name && <p className="truncate text-xs text-gray-400">{output.name}</p>}
               </div>
               {isSwitching && <Loader2 className="h-5 w-5 shrink-0 animate-spin text-gray-300" aria-label="Switching" />}
-              {output.isDefault && <Check className="h-5 w-5 shrink-0 text-green-400" aria-label="Current output" />}
+              {output.isDefault && <Check className="h-5 w-5 shrink-0 text-accent-light" aria-label="Current output" />}
             </button>
           </li>
         );

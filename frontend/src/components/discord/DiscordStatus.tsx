@@ -28,7 +28,7 @@ export function DiscordStatus({ status }: DiscordStatusProps) {
       className={`flex items-center gap-2 rounded-full border bg-black/75 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md sm:text-sm ${tone.className}`}
     >
       {status.isPending ? (
-        <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-gray-600 border-t-spotify-green" aria-hidden="true" />
+        <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-gray-600 border-t-accent" aria-hidden="true" />
       ) : (
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       )}

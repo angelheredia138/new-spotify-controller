@@ -20,16 +20,16 @@ export function DiscordTile() {
 
   return (
     <div
-      className={`flex h-28 w-full flex-col justify-between rounded-2xl bg-green-500/15 p-2.5 ring-1 ring-green-500/40 ${
+      className={`flex h-28 w-full flex-col justify-between rounded-2xl bg-accent/15 p-2.5 ring-1 ring-accent/40 ${
         discord.isStale ? "opacity-60" : ""
       }`}
     >
       <button
         onClick={discord.openCallSheet}
-        className="-m-1 flex min-w-0 flex-1 items-start gap-2 rounded-xl p-1 text-left focus:outline-none focus:ring-2 focus:ring-green-500"
+        className="-m-1 flex min-w-0 flex-1 items-start gap-2 rounded-xl p-1 text-left focus:outline-none focus:ring-2 focus:ring-accent"
         aria-label={`Open the call with ${callTitle(call)}`}
       >
-        <Phone className="mt-0.5 h-5 w-5 shrink-0 text-green-400" strokeWidth={1.75} aria-hidden />
+        <Phone className="mt-0.5 h-5 w-5 shrink-0 text-accent-light" strokeWidth={1.75} aria-hidden />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-white">In call</p>
           <p className="truncate text-xs text-gray-400">{callTitle(call)}</p>

@@ -38,7 +38,7 @@ export function CallBox({ state, isLive, onOpen }: CallBoxProps) {
   return (
     <button
       onClick={onOpen}
-      className="flex items-center gap-2.5 rounded-full border border-gray-700 bg-black/70 py-1.5 pl-3 pr-2 shadow-lg backdrop-blur-md transition-colors hover:bg-black/80 focus:outline-none focus:ring-2 focus:ring-green-500"
+      className="flex items-center gap-2.5 rounded-full border border-gray-700 bg-black/70 py-1.5 pl-3 pr-2 shadow-lg backdrop-blur-md transition-colors hover:bg-black/80 focus:outline-none focus:ring-2 focus:ring-accent"
       aria-label={`Discord call with ${callTitle(call)}, ${label}. Open call controls`}
     >
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${HEALTH_DOT[health]}`} title={label} aria-hidden="true" />

@@ -22,7 +22,7 @@ export function AudioPage() {
   const { ref: mixerRef, padding: mixerPadding } = useClearOfDiscordCorner<HTMLElement>();
 
   return (
-    <div className="relative flex h-screen w-full flex-col overflow-hidden bg-black bg-[radial-gradient(ellipse_at_top,#1f2937_0%,#000_70%)]">
+    <div className="relative flex h-screen w-full flex-col overflow-hidden hub-bg">
       <div className="relative z-20 flex h-full flex-col p-6 pt-4">
         {/* Calls still ring here; the call box takes the top-left corner as on home. */}
         <DiscordLayer>
@@ -34,7 +34,7 @@ export function AudioPage() {
           <h1 className="text-xl font-semibold text-white">Audio</h1>
           <Link
             to="/"
-            className="ml-2 flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+            className="ml-2 flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black"
             aria-label="Home"
           >
             <House className="h-5 w-5" />

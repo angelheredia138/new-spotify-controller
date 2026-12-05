@@ -4,6 +4,30 @@
   --color-spotify-green: #1db954;
   --color-spotify-green-hover: #1ed760;
   --color-spotify-black: #191414;
+
+  /* The theme's accent (tiles that are on, focus rings, sliders). These are the
+     defaults; the settings screen's theme overrides them on <html> at runtime
+     (utils/themes.ts). Spotify-branded and call-semantic greens stay green. */
+  --color-accent: #22c55e;
+  --color-accent-light: #4ade80;
+}
+
+/* ── Hub background: a glow at the top fading to black ── */
+
+/* Registered so a theme change or an album tint fades instead of jumping. */
+@property --hub-glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1f2937;
+}
+
+:root {
+  transition: --hub-glow 1200ms ease;
+}
+
+.hub-bg {
+  background-color: #000;
+  background-image: radial-gradient(ellipse at top, var(--hub-glow) 0%, #000 70%);
 }
 
 /* Volume slider thumb styling */

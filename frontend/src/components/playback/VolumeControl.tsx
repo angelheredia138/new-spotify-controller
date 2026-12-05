@@ -24,7 +24,7 @@ interface VolumeControlProps {
 /**
  * Volume slider with mute/unmute toggle.
  *
- * - Range input (0–100) with a Spotify-green gradient fill.
+ * - Range input (0–100) with a gradient fill in the theme accent.
  * - Speaker icon toggles between muted (VolumeX) and normal (Volume2).
  * - Layout: [icon] [slider]
  */
@@ -53,7 +53,7 @@ export function VolumeControl({
    * Inline gradient for the slider track fill effect. A mute that keeps the volume
    * (Windows' own) greys the fill, so a muted app doesn't look full on.
    */
-  const fill = isMuted ? "#6B7280" : "#1DB954";
+  const fill = isMuted ? "#6B7280" : "var(--color-accent)";
   const sliderBackground = {
     background: `linear-gradient(to right, ${fill} 0%, ${fill} ${volume}%, #4B5563 ${volume}%, #4B5563 100%)`,
   };
@@ -63,7 +63,7 @@ export function VolumeControl({
       {/* Mute / unmute button */}
       <button
         onClick={onMuteToggle}
-        className="rounded-full p-1 text-gray-300 transition-colors hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+        className="rounded-full p-1 text-gray-300 transition-colors hover:text-white focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black"
         aria-label={isMuted ? "Unmute" : "Mute"}
       >
         {isMuted ? (
@@ -80,7 +80,7 @@ export function VolumeControl({
         max={100}
         value={volume}
         onChange={handleChange}
-        className={`${sliderSize} cursor-pointer appearance-none rounded-full outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black`}
+        className={`${sliderSize} cursor-pointer appearance-none rounded-full outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black`}
         style={sliderBackground}
         aria-label={label}
       />

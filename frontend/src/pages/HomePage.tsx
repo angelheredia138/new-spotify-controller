@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Monitor, MonitorOff, Music, Power } from "lucide-react";
 import { usePlayback } from "../hooks/usePlayback";
@@ -19,6 +19,12 @@ import { GoodnightScreen } from "../components/power/GoodnightScreen";
 import { MissedTextsBadge } from "../components/phone/MissedTextsBadge";
 import { MissedTextsSheet } from "../components/phone/MissedTextsSheet";
 import { ErrorMessage } from "../components/ErrorMessage";
+import { useSettings } from "../context/SettingsContext";
+import { visibleTileIds } from "../utils/themes";
+import type { TileId } from "../models/settings";
+
+/** Grid classes by how many tiles show (spelled out so Tailwind keeps them). */
+const TILE_COLUMNS = ["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4", "grid-cols-5"];
 
 /**
  * The home screen.
@@ -58,6 +64,16 @@ export function HomePage() {
 
   const source = chooseNowPlaying(pc.media, currentTrack !== null, isPlaying);
 
+  // The album tint follows the cover on the now-playing bar.
+  const { settings, setTintArt } = useSettings();
+  let coverArt: string | null = null;
+  if (source === "spotify") {
+    coverArt = currentTrack?.albumImageUrl ?? null;
+  } else if (source === "pc" && pc.media?.artworkUrl) {
+    coverArt = artworkSrc(pc.media.artworkUrl);
+  }
+  useEffect(() => setTintArt(coverArt), [coverArt, setTintArt]);
+
   // The Audio tile: one tap flips the output; "⋯" or a long press opens the full view.
   const output = currentOutput(pc.audio);
   const target = nextOutput(pc.audio);
@@ -82,8 +98,46 @@ export function HomePage() {
   const display = displayTile(pc, pc.displaySwitchingTo);
   const displayTarget = display.target;
 
+  // The tiles, in the order and selection chosen in the settings.
+  const tiles: Record<TileId, ReactNode> = {
+    music: <HubTile icon={Music} label="Music" detail="Spotify" onClick={openPlayer} />,
+    discord: <DiscordTile />,
+    audio: (
+      <HubTile
+        icon={AudioIcon}
+        label="Audio"
+        detail={audioDetail}
+        isActive={pc.isLive}
+        onClick={pc.isLive && target && !switching ? () => void pc.switchOutput(target.id) : openAudio}
+        onMore={openAudio}
+        moreLabel="Open audio settings"
+      />
+    ),
+    display: (
+      <HubTile
+        icon={display.isMainOnly ? MonitorOff : Monitor}
+        label="Display"
+        detail={display.detail}
+        isActive={display.isMainOnly}
+        onClick={displayTarget ? () => void pc.setDisplayMode(displayTarget) : undefined}
+      />
+    ),
+    power: (
+      <HubTile
+        icon={Power}
+        label="Power"
+        detail={power.detail}
+        isActive={power.kind === "on"}
+        onClick={power.tapWakes ? () => void pc.wake() : () => setPowerOpen(true)}
+        onMore={() => setPowerOpen(true)}
+        moreLabel="Open power options"
+      />
+    ),
+  };
+  const shownTiles = visibleTileIds(settings.tiles);
+
   return (
-    <div className="relative flex h-screen w-full flex-col overflow-hidden bg-black bg-[radial-gradient(ellipse_at_top,#1f2937_0%,#000_70%)]">
+    <div className="relative flex h-screen w-full flex-col overflow-hidden hub-bg">
       <div className="relative z-20 flex h-full flex-col p-6">
         <DiscordLayer>
           {error && (
@@ -105,7 +159,7 @@ export function HomePage() {
 
         {/* The clock, centred in whatever space the bottom row leaves. */}
         <div className="flex flex-1 items-center justify-center pt-8">
-          <Clock />
+          <Clock onLongPress={() => navigate("/settings")} />
         </div>
 
         {source === "spotify" && currentTrack && (
@@ -138,34 +192,10 @@ export function HomePage() {
           </div>
         )}
 
-        <div className="grid grid-cols-5 gap-3">
-          <HubTile icon={Music} label="Music" detail="Spotify" onClick={openPlayer} />
-          <DiscordTile />
-          <HubTile
-            icon={AudioIcon}
-            label="Audio"
-            detail={audioDetail}
-            isActive={pc.isLive}
-            onClick={pc.isLive && target && !switching ? () => void pc.switchOutput(target.id) : openAudio}
-            onMore={openAudio}
-            moreLabel="Open audio settings"
-          />
-          <HubTile
-            icon={display.isMainOnly ? MonitorOff : Monitor}
-            label="Display"
-            detail={display.detail}
-            isActive={display.isMainOnly}
-            onClick={displayTarget ? () => void pc.setDisplayMode(displayTarget) : undefined}
-          />
-          <HubTile
-            icon={Power}
-            label="Power"
-            detail={power.detail}
-            isActive={power.kind === "on"}
-            onClick={power.tapWakes ? () => void pc.wake() : () => setPowerOpen(true)}
-            onMore={() => setPowerOpen(true)}
-            moreLabel="Open power options"
-          />
+        <div className={`grid gap-3 ${TILE_COLUMNS[shownTiles.length]}`}>
+          {shownTiles.map((id) => (
+            <Fragment key={id}>{tiles[id]}</Fragment>
+          ))}
         </div>
       </div>
 

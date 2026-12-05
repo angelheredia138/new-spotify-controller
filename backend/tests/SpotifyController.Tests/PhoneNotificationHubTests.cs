@@ -22,6 +22,14 @@ public class PhoneNotificationHubTests
         public string? FindPhoto(string contactName) => contactName == "kit ♡" ? "kit.png" : null;
 
         public (string Path, string ContentType)? Resolve(string fileName) => null;
+
+        public IReadOnlyList<ContactPhoto> List() => [new ContactPhoto { Name = "kit ♡", FileName = "kit.png" }];
+
+        public ContactPhoto Add(string name, byte[] image) => throw new NotSupportedException();
+
+        public bool Rename(string name, string newName) => throw new NotSupportedException();
+
+        public bool Remove(string name) => throw new NotSupportedException();
     }
 
     private static PhoneNotificationHub CreateHub(params string[] allowedApps) =>

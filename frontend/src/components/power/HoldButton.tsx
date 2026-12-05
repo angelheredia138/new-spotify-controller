@@ -64,7 +64,7 @@ export function HoldButton({ icon: Icon, label, hint, onConfirm, tone = "danger"
       }}
       onKeyUp={cancel}
       disabled={disabled}
-      className="relative flex h-16 w-full select-none items-center gap-3 overflow-hidden rounded-xl bg-white/[0.07] px-4 text-left ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-40"
+      className="relative flex h-16 w-full select-none items-center gap-3 overflow-hidden rounded-xl bg-white/[0.07] px-4 text-left ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40"
       aria-label={`${label}: ${hint}`}
     >
       {/* The fill: sweeps across over HOLD_MS while held, snaps back when released. */}

@@ -44,7 +44,7 @@ export function ParticipantRow({ participant, isLive, onVolume, onMute }: Partic
             onClick={() => void onMute(user.id, !isMuted)}
             disabled={!isLive}
             aria-pressed={isMuted}
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-green-500 ${
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-accent ${
               isMuted ? "bg-amber-500/20 text-amber-400" : "bg-gray-800 text-white hover:bg-gray-700"
             }`}
             aria-label={isMuted ? `Unmute ${user.displayName} for you` : `Mute ${user.displayName} for you`}

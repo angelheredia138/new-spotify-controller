@@ -1,0 +1,64 @@
+import { ChevronDown, ChevronUp, Monitor, Music, Phone, Power, Volume2, type LucideIcon } from "lucide-react";
+import { useSettings } from "../../context/SettingsContext";
+import type { TileId } from "../../models/settings";
+import { moveTile, toggleTile } from "../../utils/themes";
+import { Toggle } from "./Toggle";
+
+const TILE_INFO: Record<TileId, { name: string; icon: LucideIcon }> = {
+  music: { name: "Music", icon: Music },
+  discord: { name: "Discord", icon: Phone },
+  audio: { name: "Audio", icon: Volume2 },
+  display: { name: "Display", icon: Monitor },
+  power: { name: "Power", icon: Power },
+};
+
+const arrowClass =
+  "flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors active:bg-white/20 disabled:opacity-25 focus:outline-none focus:ring-2 focus:ring-accent";
+
+/** The home tiles: shown or hidden, and their order (left to right). */
+export function TilesSection() {
+  const { settings, update } = useSettings();
+  const tiles = settings.tiles;
+  const shownCount = tiles.filter((t) => t.visible).length;
+
+  return (
+    <ul className="flex flex-col gap-2">
+      {tiles.map((tile, index) => {
+        const { name, icon: Icon } = TILE_INFO[tile.id];
+        return (
+          <li
+            key={tile.id}
+            className={`flex h-14 items-center gap-3 rounded-xl bg-white/[0.07] pl-4 pr-2 ring-1 ring-white/10 ${
+              tile.visible ? "" : "opacity-60"
+            }`}
+          >
+            <Icon className="h-6 w-6 shrink-0 text-white" strokeWidth={1.75} aria-hidden />
+            <span className="flex-1 font-semibold text-white">{name}</span>
+            <Toggle
+              checked={tile.visible}
+              onChange={() => void update({ ...settings, tiles: toggleTile(tiles, tile.id) })}
+              disabled={tile.visible && shownCount === 1}
+              label={`Show the ${name} tile`}
+            />
+            <button
+              onClick={() => void update({ ...settings, tiles: moveTile(tiles, index, -1) })}
+              disabled={index === 0}
+              className={`ml-2 ${arrowClass}`}
+              aria-label={`Move ${name} left`}
+            >
+              <ChevronUp className="h-5 w-5" aria-hidden />
+            </button>
+            <button
+              onClick={() => void update({ ...settings, tiles: moveTile(tiles, index, 1) })}
+              disabled={index === tiles.length - 1}
+              className={arrowClass}
+              aria-label={`Move ${name} right`}
+            >
+              <ChevronDown className="h-5 w-5" aria-hidden />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

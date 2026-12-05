@@ -53,7 +53,7 @@ export function ProgressBar({
       {/* Progress track (clickable) */}
       <div
         ref={trackRef}
-        className="relative h-1.5 flex-1 cursor-pointer rounded-full bg-gray-600 transition-all hover:h-2 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+        className="relative h-1.5 flex-1 cursor-pointer rounded-full bg-gray-600 transition-all hover:h-2 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black"
         onClick={handleSeek}
         role="slider"
         aria-label="Seek"
@@ -64,7 +64,7 @@ export function ProgressBar({
       >
         {/* Filled portion */}
         <div
-          className="absolute inset-y-0 left-0 rounded-full bg-green-500"
+          className="absolute inset-y-0 left-0 rounded-full bg-accent"
           style={{ width: `${Math.min(percentage, 100)}%` }}
         />
       </div>

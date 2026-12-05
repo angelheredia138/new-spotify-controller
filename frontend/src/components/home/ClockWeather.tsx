@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useClock } from "../../hooks/useClock";
+import { useLongPress } from "../../hooks/useLongPress";
 import { useWeather } from "../../hooks/useWeather";
 import { formatClock } from "../../utils/clock";
 import {
@@ -19,6 +20,8 @@ import {
   formatTemperature,
   type WeatherIconKind,
 } from "../../utils/weather";
+
+const noop = () => {};
 
 /** The icons for each condition, by day and by night. */
 const WEATHER_ICONS: Record<WeatherIconKind, { day: LucideIcon; night: LucideIcon }> = {
@@ -62,13 +65,17 @@ export function WeatherNow() {
   );
 }
 
-/** The large centred clock with the date beneath it. */
-export function Clock() {
+/**
+ * The large centred clock with the date beneath it. A long press opens the settings,
+ * so the home screen needs no gear.
+ */
+export function Clock({ onLongPress }: { onLongPress?: () => void }) {
   const now = useClock();
   const { time, period, date } = formatClock(now);
+  const press = useLongPress(onLongPress ?? noop);
 
   return (
-    <div className="flex flex-col items-center text-center">
+    <div className="flex select-none flex-col items-center text-center" {...(onLongPress ? press : {})}>
       <div className="flex items-baseline gap-2">
         <span className="text-8xl font-extralight leading-none tracking-tight tabular-nums text-white">
           {time}
