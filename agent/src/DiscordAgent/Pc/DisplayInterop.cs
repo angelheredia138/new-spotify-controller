@@ -99,6 +99,7 @@ internal static class DisplayConfig
     public const uint SdcTopologyExtend = 0x4;
     public const uint SdcUseSuppliedDisplayConfig = 0x20;
     public const uint SdcApply = 0x80;
+    public const uint SdcSaveToDatabase = 0x200;
     public const uint SdcAllowChanges = 0x400;
 
     public const uint PathActive = 0x1;

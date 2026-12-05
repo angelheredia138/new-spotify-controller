@@ -20,10 +20,13 @@ public sealed record MonitorInfo(string Name, bool IsActive);
 /// as Win+P does, so Windows really stops driving it: that, not just blanking it, is
 /// what stops a 60 Hz second screen dragging on a 200 Hz main one.
 /// <para>
-/// "Main only" removes the second monitor's path from the active configuration and
-/// applies the rest, without saving it to Windows' display database. "Both" asks Windows
-/// for its saved extended layout, which that left untouched, so the monitor comes back
-/// where it was. A restart while detached also brings it back.
+/// "Main only" removes the second monitor's path from the active configuration, applies
+/// the rest and saves it to Windows' display database. Saving matters: Windows re-applies
+/// the saved configuration whenever a fullscreen game hands the screen back (alt-tab), so
+/// an unsaved detach came undone the moment the task switcher appeared. "Both" asks
+/// Windows for its saved <em>extended</em> layout, which is kept apart from the main-only
+/// one, so the monitor comes back where it was. Being saved, "Main only" also survives a
+/// restart.
 /// </para>
 /// <para>
 /// Windows announces display changes (from here, Win+P, or a cable) with
@@ -146,7 +149,8 @@ public sealed class DisplayService : BackgroundService, IDisplayControl
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) => Changes.Writer.TryWrite(true);
 
     /// <summary>
-    /// Applies the active configuration minus the second monitor's path.
+    /// Applies the active configuration minus the second monitor's path, and saves it so
+    /// Windows doesn't put the monitor back when a fullscreen game exits or alt-tabs.
     /// </summary>
     /// <returns>A Win32 error code; 0 on success, or when it was already detached.</returns>
     private int DetachSecondLocked()
@@ -170,7 +174,10 @@ public sealed class DisplayService : BackgroundService, IDisplayControl
             keep,
             (uint)modes.Length,
             modes,
-            DisplayConfig.SdcApply | DisplayConfig.SdcUseSuppliedDisplayConfig | DisplayConfig.SdcAllowChanges);
+            DisplayConfig.SdcApply
+            | DisplayConfig.SdcUseSuppliedDisplayConfig
+            | DisplayConfig.SdcAllowChanges
+            | DisplayConfig.SdcSaveToDatabase);
     }
 
     /// <summary>
