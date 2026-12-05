@@ -1,8 +1,16 @@
 # DiscordAgent
 
-The Windows-side half of Discord call control. It is the **only** component that talks to
-Discord: it connects to the local Discord client over its IPC pipe and relays call state
-and commands to the Pi.
+The Windows-side half of the hub: the Pi's one link to the PC. It relays Discord call
+control, and the PC's own audio and media:
+
+- **Discord.** It is the **only** component that talks to Discord: it connects to the local
+  Discord client over its IPC pipe and relays call state and commands to the Pi.
+- **Audio.** The outputs, which one is the default, the master volume, and a per-app
+  mixer, through Windows Core Audio. See [PC audio and media](#pc-audio-and-media).
+- **Media.** What's playing in any app (Spotify, YouTube in a browser, …), through
+  Windows' media sessions, with play/pause and skip.
+
+(It's still called DiscordAgent; renaming it to PC Hub names is housekeeping for later.)
 
 ```text
 Raspberry Pi                                  Windows PC
@@ -175,6 +183,53 @@ silently, as they do in Discord. Spoilers stay blurred until tapped.
   Pi, which keeps the last five. It is never logged. To stop forwarding, set
   `"Discord": { "ForwardMessageNotifications": false }`.
 
+## PC audio and media
+
+Nothing here needs setting up, except names for the outputs the hub's Audio tile flips
+between. Windows names outputs after the hardware ("XV240Y X1 (NVIDIA High Definition
+Audio)"), so give the pair short labels in `appsettings.Local.json`:
+
+```json
+"Audio": {
+  "Outputs": [
+    { "Label": "Speakers",   "Match": "XV240Y" },
+    { "Label": "Headphones", "Match": "Headphones" }
+  ]
+}
+```
+
+`Match` is any part of Windows' name, ignoring case. To see the names, and what the agent
+reads from the PC, run `DiscordAgent.exe --list-outputs` (from source:
+`dotnet run --project agent/src/DiscordAgent -- --list-outputs`):
+
+```text
+Outputs (volume 100%):
+  * XV240Y X1 (NVIDIA High Definition Audio)  "Speakers"
+    Headphones (High Definition Audio Device)  "Headphones"
+    24G1WG4 (NVIDIA High Definition Audio)  (no label)
+```
+
+Rerun the installer after changing the labels. One tap on the hub's Audio tile cycles
+through the labelled outputs; with no labels it cycles through all of them. Every
+output, labelled or not, is in the hub's Audio view.
+
+How it works, and its limits:
+
+- **Switching the default output** uses Windows' undocumented `IPolicyConfig` interface,
+  as SoundSwitch, EarTrumpet and AudioDeviceCmdlets do; Windows has no public API for it.
+  It has been stable since Windows 7, but a Windows update could in principle break it.
+  The switch sets every role (console, multimedia, communications), so Discord moves too
+  when its output is set to "Default".
+- **Nothing is polled.** Windows calls back when an output comes or goes, the default
+  changes, the volume moves, or a media app changes track or play state. The mixer's app
+  list is the exception: the hub asks for it every few seconds, only while the Audio view
+  is open.
+- **What's playing** is the session Windows' media keys control if it's playing,
+  otherwise any that is playing, otherwise the paused current one. Its artwork is shrunk
+  to a small JPEG here; the Pi serves it to the kiosk.
+- The media API needs the `net8.0-windows10.0.19041.0` target (Windows 10 2004 or later),
+  which makes the published exe about 20 MB bigger.
+
 ## Diagnosing
 
 Set `"Discord": { "LogRawEvents": true }` in `appsettings.Local.json` and rerun the
@@ -193,6 +248,7 @@ To see what Discord reports about one channel, run
 | Logs | `%LOCALAPPDATA%\DiscordAgent\logs\agent-YYYYMMDD.log` (kept 7 days) |
 | Grant | `%LOCALAPPDATA%\DiscordAgent\token.dat`, encrypted with DPAPI (this Windows user only) |
 | Re-authorize | `%LOCALAPPDATA%\DiscordAgent\bin\DiscordAgent.exe --authorize \| Out-Host`. The running agent picks the new grant up within 10 s |
+| Outputs | `%LOCALAPPDATA%\DiscordAgent\bin\DiscordAgent.exe --list-outputs \| Out-Host` |
 | Run from source | `dotnet run --project agent/src/DiscordAgent` (Debug builds keep a console window) |
 | Tests | `dotnet test agent` |
 
@@ -209,12 +265,17 @@ and duplicated in `backend/src/SpotifyController.Infrastructure/Discord/AgentPro
   values are `ping`, `getState`, `answer`, `leave`, `dismissIncoming`, `setSelfMute`,
   `setSelfDeaf`, `setUserVolume` and `setUserMute`. `answer` joins any channel, which is
   also how a call in progress is rejoined. `dismissIncoming` is Ignore.
+- **Pi → agent**, the PC's own commands, namespaced: `audio.setVolume` (`volume` 0–100),
+  `audio.setMute` (`value`), `audio.setOutput` (`deviceId`), `audio.getSessions` (the
+  response carries `sessions`), `audio.setSessionVolume` and `audio.setSessionMute`
+  (`sessionId`), and `media.playPause`, `media.next`, `media.previous`.
 - **Agent → Pi**, each message has a `type`:
-  - `response`: `{id, ok, error?: {code, message, rpcCode?, discordState?}, snapshot?}`
+  - `response`: `{id, ok, error?: {code, message, rpcCode?, discordState?}, snapshot?, sessions?}`
   - `snapshot`: always sent first on every connection. Carries `instanceId` and `seq`.
   - Events, each with a `seq`: `agentStatus`, `voiceSettings`, `connectionState`
     (transitions only), `callState`, `speaking`, `incomingCall`, `incomingCallEnded`,
-    `ongoingCalls` and `notification`.
+    `ongoingCalls` and `notification`; and for the PC, `audio.state` and `media.state`,
+    each carrying its whole section. The snapshot's `pc` holds both.
   - `incomingCall` carries `channelType` and `channelName` once the agent has read the
     channel. It's sent again with them, so a group ring can name the group.
   - `ongoingCalls` is always the full list of calls going on without the user.
@@ -224,6 +285,7 @@ and duplicated in `backend/src/SpotifyController.Infrastructure/Discord/AgentPro
 The agent can watch several channels at once because Discord's `VOICE_STATE_*` and
 `SPEAKING_*` payloads include `channel_id`.
 
-`seq` increases by one per event within an agent process. The Pi discards anything at or
+`seq` increases by one per event within an agent process, across Discord, audio and media
+alike (`AgentSequence`). The Pi discards anything at or
 below the last `seq` it applied, and asks for a fresh snapshot if it sees a gap.
 Responses never carry state, so a slow response can't overwrite newer state.

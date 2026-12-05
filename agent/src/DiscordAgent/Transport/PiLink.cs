@@ -267,7 +267,14 @@ public class PiLink : BackgroundService
         {
             if (command.Cmd != AgentCommandNames.Ping)
             {
-                Logger.LogInformation("Command from the Pi: {Command}", command.Cmd);
+                // The mixer asks for the app list every few seconds while it's open, and a
+                // volume drag sends a stream of commands: keep those out of the daily log.
+                var level = command.Cmd is AgentCommandNames.AudioGetSessions
+                    or AgentCommandNames.AudioSetVolume
+                    or AgentCommandNames.AudioSetSessionVolume
+                    ? LogLevel.Debug
+                    : LogLevel.Information;
+                Logger.Log(level, "Command from the Pi: {Command}", command.Cmd);
             }
 
             response = await Handler.HandleAsync(command, cancellationToken);

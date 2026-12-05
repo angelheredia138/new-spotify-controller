@@ -13,6 +13,7 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 | Home screen: centred clock, current weather (top right), now-playing bar with touch volume (only while Spotify has a track), tiles: Music, Discord, Audio, Display, Power | `d285c55`, `1d7e849` | Player moved to `/media`, with a Home button. Weather: `GET /api/weather` (Open-Meteo, no key). The location lives only in the Pi's gitignored `appsettings.Production.json` |
 | Narrower Discord call box (240 px) so it clears the clock | `2821e6e` | A slimmer redesign is planned, see `17-…` |
 | iPhone text popups over Bluetooth (ANCS), with contact photos and initials avatars | `61b3b4b` | Messages only. `deploy/setup-phone.sh` installs everything. Photos live only on the Pi in `~/spotify-controller/contacts/` (`contacts.json` maps name to file) |
+| PC agent: Audio tile and any-app now playing (`14-…`) | branch `feat/pc-agent-audio` (not merged yet) | One tap on the Audio tile flips **Speakers ⇄ Headphones** (labels in the agent's `appsettings.Local.json`, `Audio:Outputs`); "⋯" or a long press opens `/audio` (master volume, every output, per-app mixer). The home slider is the PC's master volume whenever the PC is there. The home bar shows another app (YouTube in Firefox) while it plays and Spotify doesn't. Agent ⇄ Pi: `audio.*` / `media.*` on the same link and seq as Discord; the Pi's store is now `AgentStateStore` |
 | Wake-on-LAN from full shutdown | (tested, no code yet) | The Pi's magic packet booted the PC from a full shutdown. Built into the Power tile in `15-…` |
 
 ## 2. Operational facts every session needs
@@ -23,11 +24,12 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 | SSH | `ssh -i ~/.ssh/id_ed25519_pi -o BatchMode=yes angel@raspberrypi.local` from the PC |
 | Deploy (full) | `bash deploy/build-for-pi.sh`, then `sudo systemctl stop spotify-controller`, copy `publish/*` to `~/spotify-controller/`, `chmod +x ~/spotify-controller/SpotifyController.Api`, `sudo systemctl start spotify-controller` |
 | Deploy (frontend only) | `npm run build` in `frontend`, copy `frontend/dist/*` to `~/spotify-controller/wwwroot/`, relaunch the kiosk |
-| Kiosk | Relaunch: `pkill -x chromium` (**never** `pkill -f`, which matches the SSH command itself), then start Chromium with the flags in `deploy/spotify-kiosk.desktop`, with `WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000`. Screenshot: `grim /tmp/x.png` with the same variables, `scp` it back and view it |
+| Kiosk | Relaunch: `pkill -x chromium` (**never** `pkill -f`, which matches the SSH command itself), then `setsid -f chromium <flags from deploy/spotify-kiosk.desktop> </dev/null >/dev/null 2>&1` with `WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 DISPLAY=:0`. Without `DISPLAY` Chromium exits ("Missing X server"); without `setsid -f` it dies with the SSH session. Screenshot: `grim /tmp/x.png` with the same variables, `scp` it back and view it. Index.html is no-cache, so a frontend-only deploy just needs a reload |
+| Tapping the kiosk from the PC | The Pi has no input tool. Relaunch the kiosk with `--remote-debugging-port=9222` (localhost only), tunnel it (`ssh -f -N -L 9222:127.0.0.1:9222 …`), and send `Input.dispatchTouchEvent` over the DevTools protocol (Node 22 has `WebSocket` built in). Relaunch without the flag and close the tunnel afterwards |
 | Pi-only settings | `~/spotify-controller/appsettings.Production.json` (gitignored): Spotify, Kestrel, `Weather`, `Phone`. Edit it with a JSON-aware script, and **never print it** (it holds secrets) |
 | Bluetooth | Read §5 before touching it. **Reboot the Pi rather than restarting `bluetooth`** |
-| Agent (PC) | `agent/`: .NET, Logon Scheduled Task `DiscordAgent`, dials the Pi over pinned TLS (`wss://raspberrypi.local:5001`). See `agent/README.md` |
-| Tests | `dotnet test backend` (145), `dotnet test agent` (115), `npm test` in `frontend` (94). Frontend lint has **6 old errors** in untouched files; keep new code lint-clean |
+| Agent (PC) | `agent/`: .NET (`net8.0-windows10.0.19041.0`), Logon Scheduled Task `DiscordAgent`, dials the Pi over pinned TLS (`wss://raspberrypi.local:5001`). Carries Discord, audio (Core Audio; output switching via the undocumented `IPolicyConfig`) and media (Windows media sessions). `DiscordAgent.exe --list-outputs` prints the outputs, labels and what's playing. Reinstall with `agent/install/install-agent.ps1`. See `agent/README.md` |
+| Tests | `dotnet test backend` (169), `dotnet test agent` (168), `npm test` in `frontend` (111). Frontend lint has **6 old errors** in untouched files; keep new code lint-clean |
 | Git | Feature branch per item; the developer says when to fast-forward merge to `main` and push. **No PRs.** The repo is **public**: never commit secrets, the location, contact names, photos, or device MAC addresses |
 | Working style | Plan first and stop for approval on anything non-trivial. Verify on the real Pi with screenshots. The developer gives quick, casual feedback and likes to see things running |
 
@@ -35,7 +37,7 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 
 | # | Handoff | Size | Why this order |
 | --- | --- | --- | --- |
-| 1 | `14-pc-agent-and-audio.md`: general PC agent; now playing from **any** app; master volume; **headphones ⇄ speakers** switch; per-app mixer tucked away | Large | The core of the hub. The developer switches outputs "a lot" |
+| ✓ | `14-pc-agent-and-audio.md`: **done** on `feat/pc-agent-audio`, see §1 | | |
 | 2 | `15-power-and-display.md`: Power tile (lock, sleep, restart, shut down, **Turn on PC** over Wake-on-LAN); Display tile ("Main only" detaches the 60 Hz second monitor while gaming) | Medium | Builds on 14's agent |
 | 3 | `16-phone-popup-polish.md`: **missed-texts badge**; drop the "Messages" label from the popup | Small | Quick win; can go first if the developer wants something short |
 | 4 | `17-discord-tile-and-slim-callbox.md`: slim call box (people + health dot only); mute/deafen/leave on the Discord tile; **call a person** from the Pi | Medium | |

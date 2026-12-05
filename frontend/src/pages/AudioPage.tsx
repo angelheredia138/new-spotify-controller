@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { House } from "lucide-react";
 import { usePc } from "../hooks/usePc";
 import { useMasterVolume } from "../hooks/useMasterVolume";
+import { useClearOfDiscordCorner } from "../hooks/useClearOfDiscordCorner";
 import { OutputList } from "../components/audio/OutputList";
 import { Mixer } from "../components/audio/Mixer";
 import { VolumeControl } from "../components/playback/VolumeControl";
@@ -9,12 +10,16 @@ import { DiscordLayer } from "../components/discord/DiscordLayer";
 import { ErrorMessage } from "../components/ErrorMessage";
 
 /**
- * The full Audio view, opened from the home tile's "⋯" or a long press: the PC's
- * master volume and every output on the left, the per-app mixer on the right.
+ * The full Audio view, opened from the home tile's "⋯" or a long press.
+ *
+ * The master volume and outputs are on the right, under the header, where the Discord
+ * call box (top-left, as on every page) can never cover them. The per-app mixer is on
+ * the left and starts below the call box when there is one.
  */
 export function AudioPage() {
   const pc = usePc();
   const master = useMasterVolume();
+  const { ref: mixerRef, padding: mixerPadding } = useClearOfDiscordCorner<HTMLElement>();
 
   return (
     <div className="relative flex h-screen w-full flex-col overflow-hidden bg-black bg-[radial-gradient(ellipse_at_top,#1f2937_0%,#000_70%)]">
@@ -38,6 +43,17 @@ export function AudioPage() {
         </header>
 
         <div className={`grid min-h-0 flex-1 grid-cols-2 gap-6 ${pc.isLive ? "" : "opacity-60"}`}>
+          <section
+            ref={mixerRef}
+            className="flex min-h-0 flex-col"
+            style={{ paddingTop: mixerPadding }}
+          >
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400">Mixer</h2>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <Mixer isLive={pc.isLive} />
+            </div>
+          </section>
+
           <section className="flex min-h-0 flex-col gap-5 overflow-y-auto">
             <div>
               <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400">
@@ -61,13 +77,6 @@ export function AudioPage() {
                 isLive={pc.isLive}
                 onSelect={(id) => void pc.switchOutput(id)}
               />
-            </div>
-          </section>
-
-          <section className="flex min-h-0 flex-col">
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400">Mixer</h2>
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-              <Mixer isLive={pc.isLive} />
             </div>
           </section>
         </div>

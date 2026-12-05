@@ -57,7 +57,8 @@ export function DiscordLayer({ children }: DiscordLayerProps) {
       {/* The corner column, and message toasts to its right (in the corner when it's empty). */}
       <div className="pointer-events-none absolute left-4 top-4 z-30 flex items-start gap-3">
         {hasCorner && (
-          <div className="pointer-events-auto flex max-w-sm flex-col items-start gap-2">
+          // data-discord-corner: pages with content in this corner measure it to keep clear.
+          <div data-discord-corner className="pointer-events-auto flex max-w-sm flex-col items-start gap-2">
             {state && call && (
               <div className={discord.isStale ? "opacity-60" : undefined}>
                 <CallBox
