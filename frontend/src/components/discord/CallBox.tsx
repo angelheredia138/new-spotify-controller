@@ -35,7 +35,7 @@ export function CallBox({ state, isLive, onOpen, onMute, onDeafen, onLeave }: Ca
   const openLabel = `Open Discord call controls for ${callTitle(call)}`;
 
   return (
-    <div className="w-72 rounded-xl border border-gray-700 bg-black/70 shadow-lg backdrop-blur-md">
+    <div className="w-60 rounded-xl border border-gray-700 bg-black/70 shadow-lg backdrop-blur-md">
       <div className="flex items-center gap-1.5 p-1.5">
         <button
           onClick={onOpen}
@@ -76,12 +76,12 @@ export function CallBox({ state, isLive, onOpen, onMute, onDeafen, onLeave }: Ca
         className="block w-full rounded-b-xl border-t border-white/10 px-2.5 py-1.5 text-left transition-colors hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-green-500"
         aria-label={openLabel}
       >
-        <ul className="space-y-1">
+        <ul className="space-y-0.5">
           {rows.map((p) => (
             <CallBoxRow key={p.user.id} participant={p} />
           ))}
         </ul>
-        {hidden > 0 && <p className="mt-1 pl-9 text-xs text-gray-400">+{hidden} more</p>}
+        {hidden > 0 && <p className="mt-0.5 pl-8 text-xs text-gray-400">+{hidden} more</p>}
       </button>
     </div>
   );
@@ -92,8 +92,8 @@ function CallBoxRow({ participant }: { participant: DiscordParticipant }) {
   const { user, isMuted, isSelfMuted, isSelfDeafened, isSpeaking } = participant;
 
   return (
-    <li className="flex items-center gap-2 py-0.5">
-      <DiscordAvatar user={user} isSpeaking={isSpeaking} sizeClassName="h-7 w-7 text-xs" />
+    <li className="flex items-center gap-2">
+      <DiscordAvatar user={user} isSpeaking={isSpeaking} sizeClassName="h-6 w-6 text-[10px]" />
       <span className={`min-w-0 flex-1 truncate text-sm ${isMuted ? "text-gray-500 line-through" : "text-gray-100"}`}>
         {user.displayName}
       </span>

@@ -32,7 +32,7 @@ export function OngoingCallChip({ call, isLive, onJoin }: OngoingCallChipProps) 
   };
 
   return (
-    <div className="flex w-72 items-center gap-2 rounded-xl border border-gray-700 bg-black/70 p-1.5 pl-2 shadow-lg backdrop-blur-md">
+    <div className="flex w-60 items-center gap-2 rounded-xl border border-gray-700 bg-black/70 p-1.5 pl-2 shadow-lg backdrop-blur-md">
       <div className="flex shrink-0 -space-x-2">
         {call.participants.slice(0, 3).map((u) => (
           <DiscordAvatar key={u.id} user={u} sizeClassName="h-7 w-7 text-xs" />
