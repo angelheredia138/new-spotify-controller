@@ -23,6 +23,7 @@ frontend/.env
 
 # Build output
 publish/
+publish.log
 
 # Secrets
 *.pfx
