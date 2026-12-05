@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useDiscord } from "../../hooks/useDiscord";
 import { ErrorMessage } from "../ErrorMessage";
 import { CallBox } from "./CallBox";
@@ -24,8 +24,8 @@ const MAX_ONGOING_CHIPS = 2;
 const NO_NOTIFICATIONS: DiscordNotification[] = [];
 
 /**
- * Everything Discord on the playback page: the call box and calls-in-progress chips in
- * the top-left corner, message toasts beside them, the status pill at the top centre, the call sheet, the
+ * Everything Discord on a page: the slim call box (a tap opens the call sheet) and
+ * calls-in-progress chips in the top-left corner, message toasts beside them, the status pill at the top centre, the call sheet, the
  * incoming-call overlay, and command errors. While idle and healthy it shows nothing,
  * so the playback design is untouched until there is something to show.
  */
@@ -35,19 +35,8 @@ export function DiscordLayer({ children }: DiscordLayerProps) {
   const state = discord.isDisabled ? null : discord.state;
   const call = state?.call ?? null;
 
-  // The sheet belongs to one call. It is forgotten whenever the call changes, including
-  // leaving, so answering or rejoining never brings it back up by itself (it did when
-  // rejoining the channel it was last open for). Reset while rendering, not in an effect.
-  const [sheetChannelId, setSheetChannelId] = useState<string | null>(null);
-  const [seenCallId, setSeenCallId] = useState<string | null>(call?.channelId ?? null);
-  if ((call?.channelId ?? null) !== seenCallId) {
-    setSeenCallId(call?.channelId ?? null);
-    setSheetChannelId(null);
-  }
-
   const incoming = state?.incomingCall ?? null;
   const ongoing = state?.ongoingCalls?.slice(0, MAX_ONGOING_CHIPS) ?? [];
-  const sheetOpen = call !== null && sheetChannelId === call.channelId;
   const hasCorner = call !== null || ongoing.length > 0 || Boolean(children);
   // A stable empty list: a fresh [] on every render would look like a new push.
   const notifications = state ? (state.notifications ?? NO_NOTIFICATIONS) : null;
@@ -61,14 +50,7 @@ export function DiscordLayer({ children }: DiscordLayerProps) {
           <div data-discord-corner className="pointer-events-auto flex max-w-sm flex-col items-start gap-2">
             {state && call && (
               <div className={discord.isStale ? "opacity-60" : undefined}>
-                <CallBox
-                  state={state}
-                  isLive={discord.isLive}
-                  onOpen={() => setSheetChannelId(call.channelId)}
-                  onMute={discord.setSelfMute}
-                  onDeafen={discord.setSelfDeafen}
-                  onLeave={discord.leave}
-                />
+                <CallBox state={state} isLive={discord.isLive} onOpen={discord.openCallSheet} />
               </div>
             )}
 
@@ -97,11 +79,11 @@ export function DiscordLayer({ children }: DiscordLayerProps) {
         </div>
       )}
 
-      {state && sheetOpen && (
+      {state && discord.isCallSheetOpen && (
         <CallSheet
           state={state}
           isLive={discord.isLive}
-          onClose={() => setSheetChannelId(null)}
+          onClose={discord.closeCallSheet}
           onLeave={discord.leave}
           onMute={discord.setSelfMute}
           onDeafen={discord.setSelfDeafen}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Monitor, MonitorOff, Music, Phone, Power } from "lucide-react";
+import { Monitor, MonitorOff, Music, Power } from "lucide-react";
 import { usePlayback } from "../hooks/usePlayback";
 import { usePlaybackSync } from "../hooks/usePlaybackSync";
 import { useVolumeControl } from "../hooks/useVolumeControl";
@@ -10,6 +10,7 @@ import { chooseNowPlaying, currentOutput, displayTile, nextOutput, outputName, p
 import { artworkSrc } from "../services/pcService";
 import { Clock, WeatherNow } from "../components/home/ClockWeather";
 import { HubTile } from "../components/home/HubTile";
+import { DiscordTile } from "../components/home/DiscordTile";
 import { NowPlayingTile } from "../components/home/NowPlayingTile";
 import { outputIcon } from "../components/audio/OutputList";
 import { DiscordLayer } from "../components/discord/DiscordLayer";
@@ -139,7 +140,7 @@ export function HomePage() {
 
         <div className="grid grid-cols-5 gap-3">
           <HubTile icon={Music} label="Music" detail="Spotify" onClick={openPlayer} />
-          <HubTile icon={Phone} label="Discord" detail="Soon" />
+          <DiscordTile />
           <HubTile
             icon={AudioIcon}
             label="Audio"

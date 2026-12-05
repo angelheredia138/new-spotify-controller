@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useState,
   type ReactNode,
 } from "react";
 import * as discordService from "../services/discordService";
@@ -48,6 +49,11 @@ interface DiscordContextValue extends DiscordView {
   setSelfDeafen: (deaf: boolean) => Promise<void>;
   setUserVolume: (userId: string, volume: number) => Promise<void>;
   setUserMute: (userId: string, mute: boolean) => Promise<void>;
+  /** Whether the call sheet is open (only ever for the current call). */
+  isCallSheetOpen: boolean;
+  /** Opens the call sheet for the current call; does nothing outside a call. */
+  openCallSheet: () => void;
+  closeCallSheet: () => void;
 }
 
 const DiscordContext = createContext<DiscordContextValue | null>(null);
@@ -110,6 +116,20 @@ export function DiscordProvider({ children }: { children: ReactNode }) {
     [run],
   );
 
+  // The sheet belongs to one call. It is forgotten whenever the call changes, including
+  // leaving, so answering or rejoining never brings it back up by itself (it did when
+  // rejoining the channel it was last open for). Reset while rendering, not in an effect.
+  const callId = state.server?.agent.link === "disabled" ? null : (state.server?.call?.channelId ?? null);
+  const [sheetChannelId, setSheetChannelId] = useState<string | null>(null);
+  const [seenCallId, setSeenCallId] = useState<string | null>(callId);
+  if (callId !== seenCallId) {
+    setSeenCallId(callId);
+    setSheetChannelId(null);
+  }
+  const isCallSheetOpen = callId !== null && sheetChannelId === callId;
+  const openCallSheet = useCallback(() => setSheetChannelId(callId), [callId]);
+  const closeCallSheet = useCallback(() => setSheetChannelId(null), []);
+
   const value = useMemo<DiscordContextValue>(
     () => ({
       ...selectDiscordView(state),
@@ -122,8 +142,24 @@ export function DiscordProvider({ children }: { children: ReactNode }) {
       setSelfDeafen,
       setUserVolume,
       setUserMute,
+      isCallSheetOpen,
+      openCallSheet,
+      closeCallSheet,
     }),
-    [state, clearError, answer, dismissIncoming, leave, setSelfMute, setSelfDeafen, setUserVolume, setUserMute],
+    [
+      state,
+      clearError,
+      answer,
+      dismissIncoming,
+      leave,
+      setSelfMute,
+      setSelfDeafen,
+      setUserVolume,
+      setUserMute,
+      isCallSheetOpen,
+      openCallSheet,
+      closeCallSheet,
+    ],
   );
 
   return <DiscordContext.Provider value={value}>{children}</DiscordContext.Provider>;

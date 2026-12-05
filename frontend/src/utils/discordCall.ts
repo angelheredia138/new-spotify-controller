@@ -3,7 +3,9 @@ import type {
   DiscordIncomingCall,
   DiscordOngoingCall,
   DiscordParticipant,
+  DiscordState,
 } from "../models/discord";
+import { describeConnection } from "../context/discordReducer";
 
 /** Discord channel types the kiosk distinguishes. */
 export const DiscordChannelType = {
@@ -11,8 +13,8 @@ export const DiscordChannelType = {
   GroupDm: 3,
 } as const;
 
-/** How many participant rows the call box shows before "+N more". */
-export const CALL_BOX_MAX_ROWS = 4;
+/** How many avatars the slim call box shows before "+N". */
+export const CALL_BOX_MAX_ROWS = 6;
 
 /** Discord sends "" for an unnamed group (seen live); treat blank as no name. */
 function cleanName(name: string | null | undefined): string | null {
@@ -81,4 +83,53 @@ export function visibleRows(participants: DiscordParticipant[], maxRows: number 
     rows: participants.slice(0, maxRows),
     hidden: Math.max(0, participants.length - maxRows),
   };
+}
+
+/** How the call is doing, for the call box's coloured dot. */
+export type CallHealth = "good" | "connecting" | "bad" | "stale";
+
+/**
+ * The call box's health dot: green once voice is connected, amber while connecting or
+ * when the Pi isn't hearing from Discord, red when Discord has no route.
+ */
+export function callHealth(
+  connectionState: DiscordState["connectionState"],
+  isLive: boolean,
+): { health: CallHealth; label: string } {
+  if (!isLive) return { health: "stale", label: "Not live" };
+  if (connectionState === "noRoute") return { health: "bad", label: "No route to Discord" };
+  const connecting = describeConnection(connectionState);
+  if (connecting) return { health: "connecting", label: connecting };
+  return { health: "good", label: "Connected" };
+}
+
+/**
+ * The Discord tile's second line while not in a call: whether Discord can be reached,
+ * in as few words as fit under a tile.
+ */
+export function idleTileDetail(state: DiscordState | null, isDisabled: boolean): string {
+  if (isDisabled) return "Off";
+  if (!state) return "Connecting…";
+
+  switch (state.agent.link) {
+    case "offline":
+      return "Agent off";
+    case "lost":
+      return "PC off";
+    case "disabled":
+      return "Off";
+  }
+
+  switch (state.agent.discord) {
+    case "ready":
+      return "No call";
+    case "notRunning":
+      return "Not open";
+    case "needsAuthorization":
+    case "scopeRevoked":
+      return "Needs setup";
+    case "connecting":
+    case "unknown":
+      return "Connecting…";
+  }
 }
