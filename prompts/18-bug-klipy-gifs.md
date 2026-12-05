@@ -1,10 +1,16 @@
-# PC Hub — Bug: Klipy GIFs Don't Load in Discord Toasts
+# PC Hub — Bug: GIFs in Discord Toasts (Klipy, White Flashes, Failed Previews)
 
 Read `prompts/13-pc-hub-roadmap.md` first.
 
 ## Report
 
 The developer (2026-12-04): "randomly, klipy gifs dont load on discord". Discord message toasts on the Pi show media from messages; GIFs from **Klipy** (one of Discord's GIF providers, beside Tenor and Giphy) don't appear.
+
+## More reports (2026-12-05)
+
+- **The whole Pi screen sometimes flashes white**, then returns to the normal view. Seems to happen **only with GIFs**. The developer thinks GIFs are "a bit scuffed" in general: they usually show, but sometimes bug out. **It is probably not Klipy-specific**; treat this as a general GIF/media issue in toasts.
+  - Suspects to check: the Chromium renderer/GPU process crashing or being OOM-killed on the Pi 4 (decoding a large animated GIF or MP4 into an 800×480 kiosk), which repaints the page white; a `<video>`/`<img>` swap or remount that blanks the layer; a toast that briefly stretches to full screen. Look at `journalctl --user`/`dmesg` for Chromium GPU-process or OOM messages around a flash, and watch `chrome://gpu`/DevTools `Inspector.targetCrashed` events over the remote-debugging tunnel while GIFs arrive.
+- **New requirement: "GIF failed to preview" instead of a broken or glitchy GIF.** If a GIF can't preview, the toast should say so plainly ("GIF failed to preview") **rather than try and glitch**, and ideally **decide before trying to show it**: e.g. preload/probe the media off-screen (HEAD or a hidden element's `onerror`/`onloadeddata` with a timeout, a size/dimension cap) and only swap it in once it's known to be playable; otherwise show the text label.
 
 ## Context
 
