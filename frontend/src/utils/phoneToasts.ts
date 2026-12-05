@@ -21,8 +21,13 @@ export interface PhoneToast {
  * - A shown notification goes on top. One with an id already on screen replaces it in
  *   place, since iOS reuses a conversation's notification as more texts arrive.
  * - A dismissal marks its popup to leave, so it animates out rather than vanishing.
+ * - The missed-texts list is not about popups, so it changes nothing here.
  */
 export function applyPhoneEvent(toasts: PhoneToast[], event: PhoneEvent): PhoneToast[] {
+  if (event.type === "missed") {
+    return toasts;
+  }
+
   if (event.type === "show") {
     const fresh: PhoneToast = { notification: event.notification, dismissedByPhone: false };
     const others = toasts.filter((t) => t.notification.id !== event.notification.id);

@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { PlaybackProvider } from "./context/PlaybackContext";
 import { DiscordProvider } from "./context/DiscordContext";
 import { PcProvider } from "./context/PcContext";
+import { PhoneProvider } from "./context/PhoneContext";
 import { LoginPage } from "./pages/LoginPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { PlaybackPage } from "./pages/PlaybackPage";
@@ -102,8 +103,10 @@ function App() {
         <PlaybackProvider>
           <DiscordProvider>
             <PcProvider>
-              <AppRoutes />
-              <PhoneLayer />
+              <PhoneProvider>
+                <AppRoutes />
+                <PhoneLayer />
+              </PhoneProvider>
             </PcProvider>
           </DiscordProvider>
         </PlaybackProvider>

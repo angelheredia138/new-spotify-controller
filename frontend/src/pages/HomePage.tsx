@@ -15,13 +15,16 @@ import { outputIcon } from "../components/audio/OutputList";
 import { DiscordLayer } from "../components/discord/DiscordLayer";
 import { PowerSheet } from "../components/power/PowerSheet";
 import { GoodnightScreen } from "../components/power/GoodnightScreen";
+import { MissedTextsBadge } from "../components/phone/MissedTextsBadge";
+import { MissedTextsSheet } from "../components/phone/MissedTextsSheet";
 import { ErrorMessage } from "../components/ErrorMessage";
 
 /**
  * The home screen.
  *
  * The top edge is a status row: Discord (calls, message toasts) in the top-left corner
- * exactly as on the player, the weather in the top-right. The clock sits centred in the
+ * exactly as on the player, the weather in the top-right with the missed-texts badge
+ * beside it. The clock sits centred in the
  * open space below it, where a call box can never cover it. What's playing (only while
  * something is) and the tiles sit along the bottom.
  */
@@ -71,6 +74,7 @@ export function HomePage() {
   // The Power tile: turns the PC on while it's off; otherwise opens the power panel.
   const [powerOpen, setPowerOpen] = useState(false);
   const [saidGoodnight, setSaidGoodnight] = useState(false);
+  const [missedOpen, setMissedOpen] = useState(false);
   const power = powerTile(pc);
 
   // The Display tile: one tap detaches or restores the second monitor.
@@ -91,7 +95,10 @@ export function HomePage() {
           {pc.error && <ErrorMessage message={pc.error} onDismiss={pc.clearError} />}
         </DiscordLayer>
 
-        <div className="absolute right-6 top-5">
+        <div className="absolute right-6 top-5 flex items-start gap-4">
+          <div className="pt-1.5">
+            <MissedTextsBadge onOpen={() => setMissedOpen(true)} />
+          </div>
           <WeatherNow />
         </div>
 
@@ -162,6 +169,7 @@ export function HomePage() {
       </div>
 
       {powerOpen && <PowerSheet onClose={() => setPowerOpen(false)} onGoodnight={() => setSaidGoodnight(true)} />}
+      {missedOpen && <MissedTextsSheet onClose={() => setMissedOpen(false)} />}
       {saidGoodnight && <GoodnightScreen />}
     </div>
   );

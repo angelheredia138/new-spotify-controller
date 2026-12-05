@@ -1,29 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
-import { connectPhoneEvents } from "../../services/phoneService";
-import {
-  applyPhoneEvent,
-  removePhoneToast,
-  type PhoneToast as PhoneToastModel,
-} from "../../utils/phoneToasts";
+import { usePhone } from "../../hooks/usePhone";
 import { PhoneToast } from "./PhoneToast";
 
 /**
  * Texts from the paired iPhone, as popups at the top centre of every screen, newest
- * first. Rendered once for the whole app, only while logged in (the stream requires the
- * session).
+ * first. Rendered once for the whole app; the stream behind them is open only while
+ * logged in.
  */
 export function PhoneToasts() {
-  const [toasts, setToasts] = useState<PhoneToastModel[]>([]);
-
-  useEffect(
-    () => connectPhoneEvents((event) => setToasts((current) => applyPhoneEvent(current, event))),
-    [],
-  );
-
-  const remove = useCallback(
-    (id: number) => setToasts((current) => removePhoneToast(current, id)),
-    [],
-  );
+  const { toasts, removeToast } = usePhone();
 
   if (toasts.length === 0) {
     return null;
@@ -42,7 +26,7 @@ export function PhoneToasts() {
           <PhoneToast
             key={`${t.notification.id}:${t.notification.receivedAt}`}
             toast={t}
-            onRemove={remove}
+            onRemove={removeToast}
           />
         ))}
       </div>
