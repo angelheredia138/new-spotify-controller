@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Monitor, MonitorOff, Music, Power } from "lucide-react";
+import { Monitor, Music, Power } from "lucide-react";
 import { usePlayback } from "../hooks/usePlayback";
 import { usePlaybackSync } from "../hooks/usePlaybackSync";
 import { useVolumeControl } from "../hooks/useVolumeControl";
@@ -11,6 +11,7 @@ import { artworkSrc } from "../services/pcService";
 import { Clock, WeatherNow } from "../components/home/ClockWeather";
 import { HubTile } from "../components/home/HubTile";
 import { DiscordTile, useDiscordTileShown } from "../components/home/DiscordTile";
+import { DualMonitorIcon } from "../components/home/TileIcons";
 import { NowPlayingTile } from "../components/home/NowPlayingTile";
 import { outputIcon } from "../components/audio/OutputList";
 import { DiscordLayer } from "../components/discord/DiscordLayer";
@@ -23,8 +24,12 @@ import { useSettings } from "../context/SettingsContext";
 import { visibleTileIds } from "../utils/themes";
 import type { TileId } from "../models/settings";
 
-/** The in-call Discord tile's width against the others: room for its three buttons. */
-const DISCORD_TILE_WIDTH = "1.6fr";
+/**
+ * Column widths. minmax(0, …) lets a tile shrink below its text (which truncates);
+ * plain 1fr would grow to fit it and push the row off the screen. The in-call Discord
+ * tile is a little wider, for its phone icon and three buttons.
+ */
+const DISCORD_TILE_WIDTH = "minmax(0, 1.4fr)";
 
 /**
  * The home screen.
@@ -108,6 +113,7 @@ export function HomePage() {
         label="Audio"
         detail={audioDetail}
         isActive={pc.isLive}
+        isBusy={switching !== null}
         onClick={pc.isLive && target && !switching ? () => void pc.switchOutput(target.id) : openAudio}
         onMore={openAudio}
         moreLabel="Open audio settings"
@@ -115,10 +121,11 @@ export function HomePage() {
     ),
     display: (
       <HubTile
-        icon={display.isMainOnly ? MonitorOff : Monitor}
+        icon={display.isMainOnly ? Monitor : DualMonitorIcon}
         label="Display"
         detail={display.detail}
         isActive={display.isMainOnly}
+        isBusy={pc.displaySwitchingTo !== null}
         onClick={displayTarget ? () => void pc.setDisplayMode(displayTarget) : undefined}
       />
     ),
@@ -128,6 +135,7 @@ export function HomePage() {
         label="Power"
         detail={power.detail}
         isActive={power.kind === "on"}
+        isBusy={power.kind === "waking"}
         onClick={power.tapWakes ? () => void pc.wake() : () => setPowerOpen(true)}
         onMore={() => setPowerOpen(true)}
         moreLabel="Open power options"
@@ -137,7 +145,7 @@ export function HomePage() {
   // Discord's tile is there only during a call.
   const inCall = useDiscordTileShown();
   const shownTiles = visibleTileIds(settings.tiles).filter((id) => id !== "discord" || inCall);
-  const columns = shownTiles.map((id) => (id === "discord" ? DISCORD_TILE_WIDTH : "1fr")).join(" ");
+  const columns = shownTiles.map((id) => (id === "discord" ? DISCORD_TILE_WIDTH : "minmax(0, 1fr)")).join(" ");
 
   return (
     <div className="relative flex h-screen w-full flex-col overflow-hidden hub-bg">
@@ -161,7 +169,7 @@ export function HomePage() {
         </div>
 
         {/* The clock, centred in whatever space the bottom row leaves. */}
-        <div className="flex flex-1 items-center justify-center pt-8">
+        <div className="flex flex-1 items-center justify-center">
           <Clock onLongPress={() => navigate("/settings")} />
         </div>
 

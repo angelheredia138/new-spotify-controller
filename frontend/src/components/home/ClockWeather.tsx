@@ -43,7 +43,8 @@ function WeatherIcon({ kind, isDay }: { kind: WeatherIconKind; isDay: boolean })
 }
 
 /**
- * The current temperature and condition, right-aligned for the top-right corner.
+ * The current temperature with the condition centred under it, and the icon beside
+ * them, for the top-right corner.
  * Absent when there is no reading to show.
  */
 export function WeatherNow() {
@@ -53,14 +54,15 @@ export function WeatherNow() {
   const { label, icon } = describeWeather(weather.weatherCode);
 
   return (
-    <div className="flex flex-col items-end">
-      <div className="flex items-center gap-3">
-        <WeatherIcon kind={icon} isDay={weather.isDay} />
-        <span className="text-5xl font-light tabular-nums text-white">
-          {formatTemperature(weather.temperature)}
-        </span>
-      </div>
-      <p className="mt-1 text-base text-gray-400">{label}</p>
+    // Icon beside the temperature; the condition centred under the temperature alone.
+    <div className="grid grid-cols-[auto_auto] items-center gap-x-3 pr-5">
+      <WeatherIcon kind={icon} isDay={weather.isDay} />
+      {/* The degree sign hangs off the number, so the condition centres on the digits. */}
+      <span className="relative justify-self-center text-5xl font-light tabular-nums text-white">
+        {formatTemperature(weather.temperature).replace("°", "")}
+        <span className="absolute left-full top-0">°</span>
+      </span>
+      <p className="col-start-2 mt-1 text-center text-base text-gray-400">{label}</p>
     </div>
   );
 }
@@ -76,11 +78,12 @@ export function Clock({ onLongPress }: { onLongPress?: () => void }) {
 
   return (
     <div className="flex select-none flex-col items-center text-center" {...(onLongPress ? press : {})}>
-      <div className="flex items-baseline gap-2">
+      {/* The digits are what's centred; AM/PM hangs off their right edge. */}
+      <div className="relative">
         <span className="text-8xl font-extralight leading-none tracking-tight tabular-nums text-white">
           {time}
         </span>
-        <span className="text-2xl font-light text-gray-400">{period}</span>
+        <span className="absolute bottom-0 left-full ml-2 text-2xl font-light text-gray-400">{period}</span>
       </div>
       <p className="mt-3 text-xl text-gray-400">{date}</p>
     </div>

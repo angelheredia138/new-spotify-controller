@@ -1,14 +1,17 @@
-import { useRef } from "react";
-import { MoreHorizontal, type LucideIcon } from "lucide-react";
+import { useRef, type ComponentType } from "react";
+import { MoreHorizontal } from "lucide-react";
+import type { TileIconProps } from "./TileIcons";
 
 /** How long a press must last to count as a long press. */
 const LONG_PRESS_MS = 500;
 
 /** Props for the HubTile component. */
 interface HubTileProps {
-  icon: LucideIcon;
+  /** The icon, which also carries the state (headphones or speakers, one screen or two). */
+  icon: ComponentType<TileIconProps>;
+  /** What the tile is, for screen readers; not shown. */
   label: string;
-  /** A second line: a state ("Headphones") or a hint ("Soon"). */
+  /** Its state ("Headphones", "Off · tap to turn on"), for screen readers; not shown. */
   detail?: string;
   /** What a tap does. Without it the tile is shown dimmed and does nothing. */
   onClick?: () => void;
@@ -21,15 +24,16 @@ interface HubTileProps {
   moreLabel?: string;
   /** Highlights the tile, for a tile showing an "on" state. */
   isActive?: boolean;
+  /** Pulses the icon while something is under way (switching, waking). */
+  isBusy?: boolean;
 }
 
 /**
- * One slim home-screen tile: icon on the left, label and state beside it. A tile
- * either opens a screen or acts on the spot; one
- * with nothing to do yet is dimmed, so the layout can be judged before every feature
- * exists.
+ * One slim home-screen tile: just an icon, which carries the state, on a tile that is
+ * highlighted while on. A tile either opens a screen or acts on the spot; one with
+ * nothing to do is dimmed.
  */
-export function HubTile({ icon: Icon, label, detail, onClick, onMore, moreLabel, isActive }: HubTileProps) {
+export function HubTile({ icon: Icon, label, detail, onClick, onMore, moreLabel, isActive, isBusy }: HubTileProps) {
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
 
@@ -72,19 +76,19 @@ export function HubTile({ icon: Icon, label, detail, onClick, onMore, moreLabel,
         onPointerCancel={cancelPress}
         onContextMenu={(e) => onMore && e.preventDefault()}
         disabled={!onClick}
-        className={`flex h-18 w-full items-center gap-3 rounded-2xl px-3.5 text-left ring-1 transition-transform select-none active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
+        aria-label={detail ? `${label}: ${detail}` : label}
+        className={`flex h-18 w-full items-center justify-center rounded-2xl ring-1 transition-transform select-none active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
           isActive ? "bg-accent/15 ring-accent/40" : "bg-white/[0.07] ring-white/10"
         }`}
       >
-        <Icon className={`h-6 w-6 shrink-0 ${isActive ? "text-accent-light" : "text-white"}`} strokeWidth={1.75} aria-hidden />
-        <div className="min-w-0">
-          <p className="truncate text-[15px] font-semibold leading-5 text-white">{label}</p>
-          {detail && <p className="truncate text-xs text-gray-400">{detail}</p>}
-        </div>
+        <Icon
+          className={`h-8 w-8 ${isActive ? "text-accent-light" : "text-white"} ${isBusy ? "animate-pulse" : ""}`}
+          strokeWidth={1.75}
+        />
       </button>
 
       {onMore && (
-        // A finger-sized target in the corner, above the label's line; the icon stays small.
+        // A finger-sized target in the corner; the glyph itself stays small.
         <button
           onClick={onMore}
           className="absolute right-0 top-0 flex h-10 w-10 items-start justify-end rounded-tr-2xl p-1.5 text-gray-400 transition-colors hover:text-white focus:outline-none focus:ring-2 focus:ring-accent"

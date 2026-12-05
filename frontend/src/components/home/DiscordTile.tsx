@@ -1,7 +1,8 @@
-import { Phone, PhoneOff } from "lucide-react";
+import { PhoneOff } from "lucide-react";
 import { useDiscord } from "../../hooks/useDiscord";
 import { callTitle } from "../../utils/discordCall";
 import { SelfControls } from "../discord/SelfControls";
+import { DiscordIcon } from "./TileIcons";
 
 /**
  * Whether the home screen has a Discord tile right now: only during a call. Out of a
@@ -14,9 +15,9 @@ export function useDiscordTileShown(): boolean {
 }
 
 /**
- * The home screen's Discord tile, shown during a call: who it's with (a tap opens the
- * call sheet), then mute, deafen and leave. One slim row, a little wider than the
- * other tiles so the three buttons fit beside the name.
+ * The home screen's Discord tile, shown during a call: a highlighted tile with Discord's
+ * logo (a tap opens the call sheet) and the three buttons, mute, deafen and leave. Who
+ * is in the call shows in the top-left box, so the tile carries no words.
  */
 export function DiscordTile() {
   const discord = useDiscord();
@@ -29,20 +30,16 @@ export function DiscordTile() {
 
   return (
     <div
-      className={`flex h-18 w-full items-center gap-2 rounded-2xl bg-accent/15 pl-2 pr-2.5 ring-1 ring-accent/40 ${
+      className={`flex h-18 w-full items-center justify-between gap-1.5 rounded-2xl bg-accent/15 px-2 ring-1 ring-accent/40 ${
         discord.isStale ? "opacity-60" : ""
       }`}
     >
       <button
         onClick={discord.openCallSheet}
-        className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-xl pl-1.5 text-left focus:outline-none focus:ring-2 focus:ring-accent"
+        className="flex h-full min-w-9 flex-1 items-center justify-center rounded-xl focus:outline-none focus:ring-2 focus:ring-accent"
         aria-label={`Open the call with ${callTitle(call)}`}
       >
-        <Phone className="h-6 w-6 shrink-0 text-accent-light" strokeWidth={1.75} aria-hidden />
-        <div className="min-w-0">
-          <p className="truncate text-[15px] font-semibold leading-5 text-white">In call</p>
-          <p className="truncate text-xs text-gray-400">{callTitle(call)}</p>
-        </div>
+        <DiscordIcon className="h-7 w-7 shrink-0 text-accent-light" />
       </button>
 
       <SelfControls
@@ -51,12 +48,12 @@ export function DiscordTile() {
         isLive={discord.isLive}
         onMute={discord.setSelfMute}
         onDeafen={discord.setSelfDeafen}
-        sizeClassName="h-10 w-10"
+        sizeClassName="h-9 w-9"
       />
       <button
         onClick={() => void discord.leave()}
         disabled={!discord.isLive}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-500 disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-red-400"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-500 disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-red-400"
         aria-label="Leave the call"
       >
         <PhoneOff className="h-5 w-5" />

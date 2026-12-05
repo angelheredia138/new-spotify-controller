@@ -1,14 +1,16 @@
-import { ChevronDown, ChevronUp, Monitor, Music, Phone, Power, Volume2, type LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
+import { ChevronDown, ChevronUp, Music, Power, Volume2 } from "lucide-react";
 import { useSettings } from "../../context/SettingsContext";
 import type { TileId } from "../../models/settings";
 import { isLastAlwaysShown, moveTile, toggleTile } from "../../utils/themes";
 import { Toggle } from "./Toggle";
+import { DiscordIcon, DualMonitorIcon, type TileIconProps } from "../home/TileIcons";
 
-const TILE_INFO: Record<TileId, { name: string; icon: LucideIcon }> = {
+const TILE_INFO: Record<TileId, { name: string; icon: ComponentType<TileIconProps> }> = {
   music: { name: "Music", icon: Music },
-  discord: { name: "Discord", icon: Phone },
+  discord: { name: "Discord", icon: DiscordIcon },
   audio: { name: "Audio", icon: Volume2 },
-  display: { name: "Display", icon: Monitor },
+  display: { name: "Display", icon: DualMonitorIcon },
   power: { name: "Power", icon: Power },
 };
 
@@ -34,7 +36,7 @@ export function TilesSection() {
               tile.visible ? "" : "opacity-60"
             }`}
           >
-            <Icon className="h-6 w-6 shrink-0 text-white" strokeWidth={1.75} aria-hidden />
+            <Icon className="h-6 w-6 shrink-0 text-white" strokeWidth={1.75} />
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-white">{name}</p>
               {tile.id === "discord" && <p className="text-xs text-gray-400">Only during a call</p>}

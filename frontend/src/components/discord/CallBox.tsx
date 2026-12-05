@@ -21,8 +21,8 @@ const HEALTH_DOT: Record<CallHealth, string> = {
 };
 
 /**
- * The slim in-call box in the top-left corner: a dot for how the call is doing, then
- * everyone in the call as avatars with speaking rings and their mute state. No name and
+ * The slim in-call box in the top-left corner, a vertical pill: a dot for how the call
+ * is doing, then everyone in the call stacked below it as avatars with speaking rings and their mute state. No name and
  * no buttons; mute, deafen and leave live on the home screen's Discord tile and in the
  * call sheet, which a tap here opens.
  */
@@ -38,16 +38,16 @@ export function CallBox({ state, isLive, onOpen }: CallBoxProps) {
   return (
     <button
       onClick={onOpen}
-      className="flex items-center gap-2.5 rounded-full border border-gray-700 bg-black/70 py-1.5 pl-3 pr-2 shadow-lg backdrop-blur-md transition-colors hover:bg-black/80 focus:outline-none focus:ring-2 focus:ring-accent"
+      className="flex flex-col items-center gap-2 rounded-full border border-gray-700 bg-black/70 px-1.5 pb-1.5 pt-3 shadow-lg backdrop-blur-md transition-colors hover:bg-black/80 focus:outline-none focus:ring-2 focus:ring-accent"
       aria-label={`Discord call with ${callTitle(call)}, ${label}. Open call controls`}
     >
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${HEALTH_DOT[health]}`} title={label} aria-hidden="true" />
-      <ul className="flex items-center gap-2">
+      <ul className="flex flex-col items-center gap-2">
         {rows.map((p) => (
           <CallBoxAvatar key={p.user.id} participant={p} />
         ))}
       </ul>
-      {hidden > 0 && <span className="pr-1 text-xs font-semibold text-gray-300">+{hidden}</span>}
+      {hidden > 0 && <span className="pb-1 text-xs font-semibold text-gray-300">+{hidden}</span>}
     </button>
   );
 }
