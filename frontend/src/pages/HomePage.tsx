@@ -12,6 +12,8 @@ import { Clock, WeatherNow } from "../components/home/ClockWeather";
 import { HubTile } from "../components/home/HubTile";
 import { DiscordTile, useDiscordTileShown } from "../components/home/DiscordTile";
 import { DualMonitorIcon } from "../components/home/TileIcons";
+import { AmbientScreen, type AmbientTrack } from "../components/home/AmbientScreen";
+import { useIdle } from "../hooks/useIdle";
 import { NowPlayingTile } from "../components/home/NowPlayingTile";
 import { outputIcon } from "../components/audio/OutputList";
 import { DiscordLayer } from "../components/discord/DiscordLayer";
@@ -142,6 +144,21 @@ export function HomePage() {
       />
     ),
   };
+  // Ambient mode after a while without a touch: the cover of whatever plays, or a big
+  // clock. Waking closes any sheet that was open, so a tap lands on a clean home.
+  const { isIdle, wake } = useIdle(settings.ambientMinutes ?? 2);
+  const wakeHome = () => {
+    setPowerOpen(false);
+    setMissedOpen(false);
+    wake();
+  };
+  let ambientTrack: AmbientTrack | null = null;
+  if (source === "spotify" && currentTrack && isPlaying) {
+    ambientTrack = { title: currentTrack.title, artist: currentTrack.artist, imageUrl: currentTrack.albumImageUrl };
+  } else if (source === "pc" && pc.media?.isPlaying) {
+    ambientTrack = { title: pc.media.title, artist: pc.media.artist ?? "", imageUrl: coverArt };
+  }
+
   // Discord's tile is there only during a call.
   const inCall = useDiscordTileShown();
   const shownTiles = visibleTileIds(settings.tiles).filter((id) => id !== "discord" || inCall);
@@ -150,6 +167,10 @@ export function HomePage() {
   return (
     <div className="relative flex h-screen w-full flex-col overflow-hidden hub-bg">
       <div className="relative z-20 flex h-full flex-col p-6">
+        {/* Inside this layer, under the Discord corner and its overlays, so calls and
+            toasts still show over ambient mode. */}
+        {isIdle && <AmbientScreen track={ambientTrack} onWake={wakeHome} />}
+
         <DiscordLayer>
           {error && (
             <ErrorMessage
@@ -210,8 +231,8 @@ export function HomePage() {
         </div>
       </div>
 
-      {powerOpen && <PowerSheet onClose={() => setPowerOpen(false)} onGoodnight={() => setSaidGoodnight(true)} />}
-      {missedOpen && <MissedTextsSheet onClose={() => setMissedOpen(false)} />}
+      {powerOpen && !isIdle && <PowerSheet onClose={() => setPowerOpen(false)} onGoodnight={() => setSaidGoodnight(true)} />}
+      {missedOpen && !isIdle && <MissedTextsSheet onClose={() => setMissedOpen(false)} />}
       {saidGoodnight && <GoodnightScreen />}
     </div>
   );

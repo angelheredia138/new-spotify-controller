@@ -16,6 +16,18 @@ public sealed record HubSettings
     /// <summary>The home tiles in display order, each shown or hidden.</summary>
     public IReadOnlyList<TileSetting> Tiles { get; init; } = DefaultTiles;
 
+    /// <summary>
+    /// Minutes without a touch before the home screen turns ambient (album art, or a big
+    /// clock); 0 is off. One of <see cref="AmbientChoices"/>.
+    /// </summary>
+    public int AmbientMinutes { get; init; } = DefaultAmbientMinutes;
+
+    /// <summary>The ambient delay when nothing has been chosen.</summary>
+    public const int DefaultAmbientMinutes = 2;
+
+    /// <summary>The ambient delays the settings screen offers (0 is off).</summary>
+    public static readonly IReadOnlyList<int> AmbientChoices = [0, 1, 2, 5, 10];
+
     /// <summary>The theme when nothing has been chosen: the original look.</summary>
     public const string DefaultTheme = "classic";
 

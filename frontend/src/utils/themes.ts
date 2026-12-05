@@ -42,7 +42,11 @@ export const DEFAULT_SETTINGS: HubSettings = {
   theme: "classic",
   albumTint: false,
   tiles: (["music", "discord", "audio", "display", "power"] as TileId[]).map((id) => ({ id, visible: true })),
+  ambientMinutes: 2,
 };
+
+/** The ambient delays offered in Settings, in minutes; 0 is off. */
+export const AMBIENT_CHOICES = [0, 1, 2, 5, 10] as const;
 
 // ── Tiles ──
 

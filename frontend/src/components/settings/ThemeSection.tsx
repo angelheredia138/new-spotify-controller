@@ -1,9 +1,9 @@
 import { Check } from "lucide-react";
 import { useSettings } from "../../context/SettingsContext";
-import { THEMES } from "../../utils/themes";
+import { AMBIENT_CHOICES, THEMES } from "../../utils/themes";
 import { Toggle } from "./Toggle";
 
-/** Theme presets as swatches, and the album tint switch. */
+/** Theme presets as swatches, the album tint switch, and the ambient mode delay. */
 export function ThemeSection() {
   const { settings, update } = useSettings();
 
@@ -44,6 +44,31 @@ export function ThemeSection() {
           onChange={(albumTint) => void update({ ...settings, albumTint })}
           label="Tint from album art"
         />
+      </div>
+
+      <div className="flex items-center justify-between gap-4 rounded-2xl bg-white/[0.07] p-4 ring-1 ring-white/10">
+        <div className="min-w-0">
+          <p className="font-semibold text-white">Ambient mode</p>
+          <p className="text-sm text-gray-400">After this long without a touch: the cover, or a big clock.</p>
+        </div>
+        <div className="flex shrink-0 gap-1 rounded-full bg-black/30 p-1" role="radiogroup" aria-label="Ambient mode delay">
+          {AMBIENT_CHOICES.map((minutes) => {
+            const selected = (settings.ambientMinutes ?? 2) === minutes;
+            return (
+              <button
+                key={minutes}
+                role="radio"
+                aria-checked={selected}
+                onClick={() => void update({ ...settings, ambientMinutes: minutes })}
+                className={`h-10 min-w-11 rounded-full px-3 text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-accent ${
+                  selected ? "bg-accent text-black" : "text-gray-300"
+                }`}
+              >
+                {minutes === 0 ? "Off" : `${minutes}m`}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

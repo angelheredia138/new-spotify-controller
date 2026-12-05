@@ -17,6 +17,8 @@ export interface HubSettings {
   albumTint: boolean;
   /** The home tiles in display order. */
   tiles: TileSetting[];
+  /** Minutes without a touch before home turns ambient; 0 is off. */
+  ambientMinutes: number;
 }
 
 /** One contact photo on the Pi. */

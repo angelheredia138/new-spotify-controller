@@ -11,7 +11,8 @@ Windows agent on the PC.
 ## Features
 
 - **Home screen:** a big clock and the current weather, a now-playing bar with touch
-  volume, and a row of icon tiles. Long-press the clock for **Settings**.
+  volume, and a row of icon tiles. Long-press the clock for **Settings**. After a while
+  without a touch it turns **ambient**: the cover of whatever plays, or a big clock.
 - **Music:** a full Spotify player (`/media`): playback controls, seek, shuffle,
   playlists, devices, an animated album-art background. The home bar also shows other
   apps playing on the PC (YouTube in Firefox, for example) through Windows' media
@@ -136,11 +137,16 @@ on the Pi (gitignored) with your Spotify credentials and
 `"RedirectUri": "http://127.0.0.1:5000/callback"`, register that same URI in the Spotify
 dashboard, and reboot.
 
-**Updating:** `bash deploy/build-for-pi.sh`, then on the Pi
-`sudo systemctl stop pc-hub`, copy `publish/*` to `~/pc-hub/`,
-`chmod +x ~/pc-hub/PcHub.Api`, `sudo systemctl start pc-hub`. Stop the service before
-copying, or the running binary can't be overwritten. A frontend-only change just needs
-`frontend/dist/*` copied to `~/pc-hub/wwwroot/` and a kiosk reload.
+**Updating:** one command from the dev PC (Git Bash):
+
+```bash
+bash deploy/deploy.sh              # everything: builds, restarts the service, reloads the kiosk
+bash deploy/deploy.sh --frontend   # just the web app, in about 10 seconds
+```
+
+It uses `PI_HOST` (default `angel@raspberrypi.local`) and `PI_KEY` (default
+`~/.ssh/id_ed25519_pi` when present), and never touches the Pi's settings file, `data/`,
+`contacts/` or the systemd drop-in.
 
 What lives only on the Pi (never in the repo, which is public):
 

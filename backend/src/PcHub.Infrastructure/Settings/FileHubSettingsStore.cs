@@ -74,7 +74,8 @@ public sealed partial class FileHubSettingsStore : IHubSettingsStore
 
     /// <summary>
     /// Makes settings safe to keep: a theme id that looks like one (else the default),
-    /// known tiles only, each once, with any missing ones added at the end, shown.
+    /// known tiles only, each once, with any missing ones added at the end, shown, and an
+    /// ambient delay from the offered choices (else the default).
     /// </summary>
     internal static HubSettings Normalize(HubSettings settings)
     {
@@ -97,7 +98,11 @@ public sealed partial class FileHubSettingsStore : IHubSettingsStore
             }
         }
 
-        return new HubSettings { Theme = theme, AlbumTint = settings.AlbumTint, Tiles = tiles };
+        var ambient = HubSettings.AmbientChoices.Contains(settings.AmbientMinutes)
+            ? settings.AmbientMinutes
+            : HubSettings.DefaultAmbientMinutes;
+
+        return new HubSettings { Theme = theme, AlbumTint = settings.AlbumTint, Tiles = tiles, AmbientMinutes = ambient };
     }
 
     private HubSettings Load()

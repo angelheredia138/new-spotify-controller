@@ -45,6 +45,17 @@
   background-image: radial-gradient(ellipse at top, var(--hub-glow) 0%, #000 70%);
 }
 
+/* Ambient mode fades in slowly; waking is instant, so a tap feels immediate. */
+.ambient-in {
+  animation: ambient-in 900ms ease;
+}
+
+@keyframes ambient-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Volume slider thumb styling */
 .volume-slider::-webkit-slider-thumb {
   -webkit-appearance: none;

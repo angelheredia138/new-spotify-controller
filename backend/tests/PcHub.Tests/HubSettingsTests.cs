@@ -86,6 +86,25 @@ public sealed class HubSettingsTests : IDisposable
         Assert.Equal("classic", FileHubSettingsStore.Normalize(new HubSettings { Theme = theme }).Theme);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(5, 5)]
+    [InlineData(3, 2)]
+    [InlineData(-1, 2)]
+    public void KeepsOnlyAnOfferedAmbientDelay(int chosen, int saved)
+    {
+        Assert.Equal(saved, FileHubSettingsStore.Normalize(new HubSettings { AmbientMinutes = chosen }).AmbientMinutes);
+    }
+
+    [Fact]
+    public void AFileFromBeforeAmbientModeGetsTheDefaultDelay()
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(Path.Combine(Folder, FileHubSettingsStore.FileName), """{ "theme": "rose", "albumTint": false }""");
+
+        Assert.Equal(HubSettings.DefaultAmbientMinutes, CreateStore().Get().AmbientMinutes);
+    }
+
     [Fact]
     public void FallsBackToDefaultsWhenTheFileIsBroken()
     {
