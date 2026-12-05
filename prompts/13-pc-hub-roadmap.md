@@ -13,7 +13,7 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 | Home screen: centred clock, current weather (top right), now-playing bar with touch volume (only while Spotify has a track), tiles: Music, Discord, Audio, Display, Power | `d285c55`, `1d7e849` | Player moved to `/media`, with a Home button. Weather: `GET /api/weather` (Open-Meteo, no key). The location lives only in the Pi's gitignored `appsettings.Production.json` |
 | Narrower Discord call box (240 px) so it clears the clock | `2821e6e` | A slimmer redesign is planned, see `17-…` |
 | iPhone text popups over Bluetooth (ANCS), with contact photos and initials avatars | `61b3b4b` | Messages only. `deploy/setup-phone.sh` installs everything. Photos live only on the Pi in `~/spotify-controller/contacts/` (`contacts.json` maps name to file) |
-| PC agent: Audio tile and any-app now playing (`14-…`) | branch `feat/pc-agent-audio` (not merged yet) | One tap on the Audio tile flips **Speakers ⇄ Headphones** (labels in the agent's `appsettings.Local.json`, `Audio:Outputs`); "⋯" or a long press opens `/audio` (master volume, every output, per-app mixer). The home slider is the PC's master volume whenever the PC is there. The home bar shows another app (YouTube in Firefox) while it plays and Spotify doesn't. Agent ⇄ Pi: `audio.*` / `media.*` on the same link and seq as Discord; the Pi's store is now `AgentStateStore` |
+| PC agent: Audio tile and any-app now playing (`14-…`) | `4cf1a43`…`3f3bab3` | One tap on the Audio tile flips **Speakers ⇄ Headphones** (labels in the agent's `appsettings.Local.json`, `Audio:Outputs`); "⋯" or a long press opens `/audio` (master volume, every output, per-app mixer). The home slider is the PC's master volume whenever the PC is there. The home bar shows another app (YouTube in Firefox) while it plays and Spotify doesn't. Agent ⇄ Pi: `audio.*` / `media.*` on the same link and seq as Discord; the Pi's store is now `AgentStateStore` |
 | Wake-on-LAN from full shutdown | (tested, no code yet) | The Pi's magic packet booted the PC from a full shutdown. Built into the Power tile in `15-…` |
 
 ## 2. Operational facts every session needs
@@ -37,7 +37,7 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 
 | # | Handoff | Size | Why this order |
 | --- | --- | --- | --- |
-| ✓ | `14-pc-agent-and-audio.md`: **done** on `feat/pc-agent-audio`, see §1 | | |
+| ✓ | `14-pc-agent-and-audio.md`: **done**, on `main`, see §1 | | |
 | 2 | `15-power-and-display.md`: Power tile (lock, sleep, restart, shut down, **Turn on PC** over Wake-on-LAN); Display tile ("Main only" detaches the 60 Hz second monitor while gaming) | Medium | Builds on 14's agent |
 | 3 | `16-phone-popup-polish.md`: **missed-texts badge**; drop the "Messages" label from the popup | Small | Quick win; can go first if the developer wants something short |
 | 4 | `17-discord-tile-and-slim-callbox.md`: slim call box (people + health dot only); mute/deafen/leave on the Discord tile; **call a person** from the Pi | Medium | |
