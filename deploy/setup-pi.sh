@@ -71,6 +71,14 @@ if [[ "${kiosk_answer,,}" == "y" ]]; then
     chown -R "$APP_USER:$APP_GROUP" "$USER_HOME/.config"
     echo "==> Kiosk autostart installed! Chromium will open on next login."
 
+    # Raspberry Pi OS's labwc turns touches into mouse events (mouseEmulation="yes"), so
+    # a drag in Chromium selects text instead of scrolling. Pass real touch through.
+    LABWC_RC="$USER_HOME/.config/labwc/rc.xml"
+    if [ -f "$LABWC_RC" ] && grep -q 'mouseEmulation="yes"' "$LABWC_RC"; then
+        echo "==> Turning off touch-to-mouse emulation (labwc)..."
+        sed -i 's/mouseEmulation="yes"/mouseEmulation="no"/' "$LABWC_RC"
+    fi
+
     # Raspberry Pi OS ships no colour emoji font, so emoji in Discord message toasts
     # (and track names) render as empty boxes without it.
     echo "==> Installing the emoji font..."

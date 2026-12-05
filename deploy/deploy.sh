@@ -64,6 +64,9 @@ if [ "$MODE" = full ]; then
 
     step "Starting the service"
     pi "chmod +x ~/$PI_DIR/PcHub.Api && sudo systemctl start pc-hub"
+
+    # Keep the kiosk's autostart entry (its Chromium flags) in step with the repo.
+    pi "if [ -f ~/.config/autostart/pc-hub-kiosk.desktop ]; then cp ~/$PI_DIR/pc-hub-kiosk.desktop ~/.config/autostart/; fi"
 else
     step "Building the frontend"
     (cd "$ROOT_DIR/frontend" && VITE_API_BASE_URL="" npm run build > /dev/null)

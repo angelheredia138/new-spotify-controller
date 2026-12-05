@@ -27,6 +27,28 @@
   --color-gray-950: color-mix(in oklab, var(--hub-glow) 30%, #0a0a0a);
 }
 
+/* ── Touchscreen behaviour ──
+   The hub is used by finger only: a drag should scroll, never select text, and the page
+   must not zoom or swipe back. Text fields (the phone's photo page) stay selectable. */
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  /* Panning only: no pinch-zoom, no double-tap zoom. Elements that handle their own
+     gestures (the photo cropper) opt out with touch-action: none. */
+  touch-action: pan-x pan-y;
+  /* No rubber-band and no swipe-to-go-back at the edges. */
+  overscroll-behavior: none;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* ── Hub background: a glow at the top fading to black ── */
 
 /* Registered so a theme change or an album tint fades instead of jumping. */
