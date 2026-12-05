@@ -551,6 +551,7 @@ Tested against the developer's second account, signed in on an iPhone.
 | Attempt | Result |
 | --- | --- |
 | `SELECT_VOICE_CHANNEL` on an empty 1:1 DM (`DiscordAgent.exe --call <id>`) | **Joins silently.** Accepted in 11–16 ms and the PC is in the DM's call, but **nobody is rung**: no outgoing ring tone on the PC, nothing on the phone (tried with the phone's Discord in the background and fully closed). Discord rings through a separate REST call (`/channels/{id}/call/ring`) that needs the user's token, and automating a user token is against Discord's terms. Ruled out |
+| The same on an empty **group DM** (3 members, all the developer's) | **Same: joins silently**, 281 ms; no tone, no ring |
 | Desktop shortcut **Ctrl+'** ("start call in a DM or group") with the DM open | **Rings.** Outgoing ring tone on the PC and a real ring on the phone |
 | Automated: `discord://-/channels/@me/<id>` to open the DM, then focus Discord and send Ctrl+' | **Works, once focus is forced.** Plain `AppActivate` fails (Windows' foreground lock), so the keys go nowhere. Tapping Alt (`keybd_event` VK_MENU down/up) then `SetForegroundWindow` brings Discord to the front, and Ctrl+' starts a ringing call |
 
