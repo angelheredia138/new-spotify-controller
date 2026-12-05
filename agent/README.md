@@ -9,6 +9,9 @@ control, and the PC's own audio and media:
   mixer, through Windows Core Audio. See [PC audio and media](#pc-audio-and-media).
 - **Media.** What's playing in any app (Spotify, YouTube in a browser, …), through
   Windows' media sessions, with play/pause and skip.
+- **Power and display.** Lock, restart and shut down; and detaching the second monitor
+  for gaming. See [Power and the second monitor](#power-and-the-second-monitor).
+  (Turning the PC *on* is done by the Pi alone, with Wake-on-LAN.)
 
 (It's still called DiscordAgent; renaming it to PC Hub names is housekeeping for later.)
 
@@ -230,6 +233,27 @@ How it works, and its limits:
 - The media API needs the `net8.0-windows10.0.19041.0` target (Windows 10 2004 or later),
   which makes the published exe about 20 MB bigger.
 
+## Power and the second monitor
+
+- **Lock** calls `LockWorkStation`, which works because the agent runs in your session.
+- **Restart** and **Shut down** run `shutdown.exe /r|/s /t 0` a moment after answering the
+  Pi. There's no `/f`: an app with unsaved work gets Windows' usual "this app is
+  preventing shutdown" screen instead of losing it.
+- **Display** detaches and restores the second monitor through Windows' display
+  configuration API, the one Win+P uses, so Windows really stops driving it. Name it in
+  `appsettings.Local.json` (`--list-outputs` prints the names):
+
+  ```json
+  "Display": { "SecondMonitor": "24G1WG4" }
+  ```
+
+  "Main only" applies the current layout minus that monitor, without saving it to
+  Windows' display database. "Both" applies Windows' saved extended layout, so the
+  monitor comes back where it was (checked live 2026-12-04: same position, same 60 Hz).
+  Windows moves open windows off a detached monitor; restoring usually puts them back.
+  A restart while detached brings it back too. The state follows Windows' own
+  display-change event, so Win+P or a cable shows on the hub as well.
+
 ## Diagnosing
 
 Set `"Discord": { "LogRawEvents": true }` in `appsettings.Local.json` and rerun the
@@ -268,14 +292,15 @@ and duplicated in `backend/src/SpotifyController.Infrastructure/Discord/AgentPro
 - **Pi → agent**, the PC's own commands, namespaced: `audio.setVolume` (`volume` 0–100),
   `audio.setMute` (`value`), `audio.setOutput` (`deviceId`), `audio.getSessions` (the
   response carries `sessions`), `audio.setSessionVolume` and `audio.setSessionMute`
-  (`sessionId`), and `media.playPause`, `media.next`, `media.previous`.
+  (`sessionId`), `media.playPause`, `media.next`, `media.previous`, `power.lock`,
+  `power.restart`, `power.shutdown`, and `display.setMode` (`mode`: `both` or `mainOnly`).
 - **Agent → Pi**, each message has a `type`:
   - `response`: `{id, ok, error?: {code, message, rpcCode?, discordState?}, snapshot?, sessions?}`
   - `snapshot`: always sent first on every connection. Carries `instanceId` and `seq`.
   - Events, each with a `seq`: `agentStatus`, `voiceSettings`, `connectionState`
     (transitions only), `callState`, `speaking`, `incomingCall`, `incomingCallEnded`,
-    `ongoingCalls` and `notification`; and for the PC, `audio.state` and `media.state`,
-    each carrying its whole section. The snapshot's `pc` holds both.
+    `ongoingCalls` and `notification`; and for the PC, `audio.state`, `media.state` and
+    `display.state`, each carrying its whole section. The snapshot's `pc` holds them.
   - `incomingCall` carries `channelType` and `channelName` once the agent has read the
     channel. It's sent again with them, so a group ring can name the group.
   - `ongoingCalls` is always the full list of calls going on without the user.

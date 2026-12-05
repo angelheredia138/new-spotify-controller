@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { PcAudio, PcMedia, PcState } from "../models/pc";
+import type { PcAudio, PcDisplay, PcMedia, PcPower, PcState } from "../models/pc";
 import {
   chooseNowPlaying,
   currentOutput,
   describePcStatus,
+  displayTile,
+  powerTile,
   initialPcState,
   nextOutput,
   outputName,
@@ -37,6 +39,8 @@ function pcState(overrides: Partial<PcState> = {}): PcState {
     isStale: false,
     audio,
     media,
+    display: null,
+    power: { canWake: true, wakeSentAt: null },
     ...overrides,
   };
 }
@@ -151,5 +155,72 @@ describe("chooseNowPlaying", () => {
   it("shows nothing with nothing anywhere", () => {
     expect(chooseNowPlaying(null, false, false)).toBeNull();
     expect(chooseNowPlaying(spotifyOnPc, false, false)).toBeNull();
+  });
+});
+
+describe("powerTile", () => {
+  const power: PcPower = { canWake: true, wakeSentAt: null };
+
+  it("is on while live", () => {
+    expect(powerTile({ isLive: true, link: "connected", power })).toEqual({ kind: "on", label: "On", detail: "On", tapWakes: false });
+  });
+
+  it("offers to turn the PC on when it's off", () => {
+    expect(powerTile({ isLive: false, link: "lost", power })).toMatchObject({ kind: "off", tapWakes: true });
+    expect(powerTile({ isLive: false, link: "lost", power: { ...power, canWake: false } })).toMatchObject({
+      detail: "Off",
+      tapWakes: false,
+    });
+  });
+
+  it("says waking after a wake packet, and offers nothing more", () => {
+    const waking = { ...power, wakeSentAt: "2026-12-04T22:00:00Z" };
+    expect(powerTile({ isLive: false, link: "lost", power: waking })).toEqual({
+      kind: "waking",
+      label: "Waking…",
+      detail: "Waking…",
+      tapWakes: false,
+    });
+  });
+
+  it("can still wake when only the agent is off", () => {
+    expect(powerTile({ isLive: false, link: "offline", power })).toMatchObject({ kind: "agentOff", tapWakes: true });
+  });
+
+  it("knows nothing before the first push", () => {
+    expect(powerTile({ isLive: false, link: null, power: null })).toMatchObject({ kind: "unknown", tapWakes: false });
+  });
+});
+
+describe("displayTile", () => {
+  const both: PcDisplay = { secondName: "24G1WG4", isConnected: true, isActive: true };
+  const live = { isLive: true, status: null };
+
+  it("toggles between both screens and main only", () => {
+    expect(displayTile({ ...live, display: both }, null)).toEqual({ detail: "Both", target: "mainOnly", isMainOnly: false });
+    expect(displayTile({ ...live, display: { ...both, isActive: false } }, null)).toEqual({
+      detail: "Main only",
+      target: "both",
+      isMainOnly: true,
+    });
+  });
+
+  it("shows a switch in flight and takes no second tap", () => {
+    expect(displayTile({ ...live, display: both }, "mainOnly")).toMatchObject({ detail: "→ Main only", target: null });
+  });
+
+  it("does nothing with the second monitor unplugged or not set up", () => {
+    expect(displayTile({ ...live, display: { ...both, isConnected: false, isActive: false } }, null)).toMatchObject({
+      detail: "One screen",
+      target: null,
+    });
+    expect(displayTile({ ...live, display: null }, null)).toMatchObject({ detail: "Not set up", target: null });
+  });
+
+  it("says why while the PC isn't live", () => {
+    expect(displayTile({ isLive: false, status: "PC asleep or off", display: both }, null)).toMatchObject({
+      detail: "PC asleep or off",
+      target: null,
+    });
   });
 });

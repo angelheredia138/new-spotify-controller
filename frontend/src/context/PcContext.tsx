@@ -11,10 +11,14 @@ import {
 import * as pcService from "../services/pcService";
 import { ApiError } from "../services/apiError";
 import { useAuth } from "../hooks/useAuth";
+import type { PcDisplayMode } from "../models/pc";
 import { currentOutput, initialPcState, PcActionType, pcReducer, selectPcView, type PcView } from "./pcReducer";
 
 /** How long "Switching…" may show before the tile gives up waiting for the PC. */
 const SWITCH_TIMEOUT_MS = 4_000;
+
+/** Monitors take a few seconds to re-sync after a detach or restore. */
+const DISPLAY_TIMEOUT_MS = 10_000;
 
 /** The methods and state exposed by the PcContext. */
 interface PcContextValue extends PcView {
@@ -29,6 +33,15 @@ interface PcContextValue extends PcView {
   playPause: () => Promise<void>;
   next: () => Promise<void>;
   previous: () => Promise<void>;
+  /** The display mode being switched to, until the PC confirms; null otherwise. */
+  displaySwitchingTo: PcDisplayMode | null;
+  setDisplayMode: (mode: PcDisplayMode) => Promise<void>;
+  wake: () => Promise<void>;
+  lock: () => Promise<void>;
+  restart: () => Promise<void>;
+  shutDown: () => Promise<void>;
+  /** Shuts the PC down, then the Pi. Resolves true once the Pi has accepted. */
+  goodnight: () => Promise<boolean>;
 }
 
 const PcContext = createContext<PcContextValue | null>(null);
@@ -45,6 +58,7 @@ export function PcProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuth();
   const [state, dispatch] = useReducer(pcReducer, initialPcState);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const [displaySwitchingTo, setDisplaySwitchingTo] = useState<PcDisplayMode | null>(null);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -82,6 +96,23 @@ export function PcProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [switchingTo, defaultId]);
 
+  // Likewise for the display: done once the PC reports the mode asked for.
+  const displayIsMainOnly = view.display ? view.display.isConnected && !view.display.isActive : null;
+  useEffect(() => {
+    if (displaySwitchingTo === null) {
+      return;
+    }
+
+    if (displayIsMainOnly === (displaySwitchingTo === "mainOnly")) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDisplaySwitchingTo(null);
+      return;
+    }
+
+    const timer = setTimeout(() => setDisplaySwitchingTo(null), DISPLAY_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [displaySwitchingTo, displayIsMainOnly]);
+
   const run = useCallback(async (command: () => Promise<void>) => {
     try {
       await command();
@@ -111,6 +142,29 @@ export function PcProvider({ children }: { children: ReactNode }) {
   const next = useCallback(() => quietly(() => pcService.next()), [quietly]);
   const previous = useCallback(() => quietly(() => pcService.previous()), [quietly]);
 
+  const setDisplayMode = useCallback(
+    async (mode: PcDisplayMode) => {
+      setDisplaySwitchingTo(mode);
+      try {
+        await run(() => pcService.setDisplayMode(mode));
+      } catch {
+        setDisplaySwitchingTo(null);
+      }
+    },
+    [run],
+  );
+  const wake = useCallback(() => quietly(() => pcService.wake()), [quietly]);
+  const lock = useCallback(() => quietly(() => pcService.lock()), [quietly]);
+  const restart = useCallback(() => quietly(() => pcService.restart()), [quietly]);
+  const shutDown = useCallback(() => quietly(() => pcService.shutDown()), [quietly]);
+  const goodnight = useCallback(
+    () =>
+      run(() => pcService.goodnight())
+        .then(() => true)
+        .catch(() => false),
+    [run],
+  );
+
   const value = useMemo<PcContextValue>(
     () => ({
       ...view,
@@ -123,8 +177,33 @@ export function PcProvider({ children }: { children: ReactNode }) {
       playPause,
       next,
       previous,
+      displaySwitchingTo,
+      setDisplayMode,
+      wake,
+      lock,
+      restart,
+      shutDown,
+      goodnight,
     }),
-    [view, state.error, clearError, switchingTo, setVolume, setMute, switchOutput, playPause, next, previous],
+    [
+      view,
+      state.error,
+      clearError,
+      switchingTo,
+      setVolume,
+      setMute,
+      switchOutput,
+      playPause,
+      next,
+      previous,
+      displaySwitchingTo,
+      setDisplayMode,
+      wake,
+      lock,
+      restart,
+      shutDown,
+      goodnight,
+    ],
   );
 
   return <PcContext.Provider value={value}>{children}</PcContext.Provider>;

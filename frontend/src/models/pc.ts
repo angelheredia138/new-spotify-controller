@@ -54,6 +54,27 @@ export interface PcAudioSession {
   isActive: boolean;
 }
 
+/** The second monitor, the one "Main only" detaches. */
+export interface PcDisplay {
+  /** Its name, such as "24G1WG4". */
+  secondName: string;
+  /** Windows sees it plugged in. */
+  isConnected: boolean;
+  /** Windows is driving it: false while detached ("Main only"). */
+  isActive: boolean;
+}
+
+/** Turning the PC on from the Pi. */
+export interface PcPower {
+  /** "Turn on PC" is set up on the Pi. */
+  canWake: boolean;
+  /** When the last wake packet went out, while still waiting for the PC; else null. */
+  wakeSentAt: string | null;
+}
+
+/** The two display modes. */
+export type PcDisplayMode = "both" | "mainOnly";
+
 /** The whole PC state, as pushed on /api/pc/events. */
 export interface PcState {
   agent: {
@@ -65,6 +86,9 @@ export interface PcState {
   audio: PcAudio | null;
   /** Null when nothing is playing, or the PC isn't connected. */
   media: PcMedia | null;
+  /** Null when no second monitor is set up on the PC. */
+  display: PcDisplay | null;
+  power: PcPower;
 }
 
 /** A message on the PC event stream. */
@@ -83,4 +107,6 @@ export const PcErrorCode = {
   AudioUnavailable: "PC_AUDIO_UNAVAILABLE",
   MediaUnavailable: "PC_MEDIA_UNAVAILABLE",
   NotFound: "PC_NOT_FOUND",
+  DisplayUnavailable: "PC_DISPLAY_UNAVAILABLE",
+  WakeNotConfigured: "PC_WAKE_NOT_CONFIGURED",
 } as const;

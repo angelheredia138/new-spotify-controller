@@ -1,4 +1,4 @@
-import type { PcAudio, PcAudioOutput, PcMedia, PcState } from "../models/pc";
+import type { PcAudio, PcAudioOutput, PcDisplay, PcDisplayMode, PcLinkState, PcMedia, PcPower, PcState } from "../models/pc";
 
 /**
  * PC UI state. As with Discord, `server` is only ever replaced whole by a push;
@@ -63,6 +63,12 @@ export interface PcView {
   audio: PcAudio | null;
   /** What's playing; only ever set while live. */
   media: PcMedia | null;
+  /** The second monitor, last known; null if none is set up. */
+  display: PcDisplay | null;
+  /** Turning the PC on; null before the first push. */
+  power: PcPower | null;
+  /** The agent link, or null before the first push. */
+  link: PcLinkState | null;
 }
 
 /**
@@ -101,7 +107,84 @@ export function selectPcView(state: PcUiState): PcView {
     status,
     audio: server?.audio ?? null,
     media: isLive ? (server?.media ?? null) : null,
+    display: server?.display ?? null,
+    power: server?.power ?? null,
+    link: state.isSocketOpen ? (server?.agent.link ?? null) : null,
   };
+}
+
+/** What the Power tile shows. */
+export interface PowerTileState {
+  /** "on" (live), "waking", "off" (asleep or off), "agentOff" (PC may be on), "unknown". */
+  kind: "on" | "waking" | "off" | "agentOff" | "unknown";
+  /** The PC's state in a word or two: "On", "Off", "Waking…". */
+  label: string;
+  /** The tile's second line: the label, plus a hint when a tap does something. */
+  detail: string;
+  /** Whether a tap turns the PC on. */
+  tapWakes: boolean;
+}
+
+/** Works out the Power tile from the PC view. */
+export function powerTile(view: Pick<PcView, "isLive" | "link" | "power">): PowerTileState {
+  if (view.isLive) {
+    return { kind: "on", label: "On", detail: "On", tapWakes: false };
+  }
+
+  const canWake = view.power?.canWake ?? false;
+  if (view.power?.wakeSentAt) {
+    return { kind: "waking", label: "Waking…", detail: "Waking…", tapWakes: false };
+  }
+
+  switch (view.link) {
+    case "lost":
+      return { kind: "off", label: "Off", detail: canWake ? "Off · tap to turn on" : "Off", tapWakes: canWake };
+    case "offline":
+      // The agent isn't running: the PC may be on (logged out) or off. Waking is harmless.
+      return { kind: "agentOff", label: "Agent off", detail: canWake ? "Agent off · tap to wake" : "Agent off", tapWakes: canWake };
+    case "connected":
+      return { kind: "unknown", label: "Syncing…", detail: "Syncing…", tapWakes: false };
+    default:
+      return { kind: "unknown", label: "…", detail: "…", tapWakes: false };
+  }
+}
+
+/** What the Display tile shows. */
+export interface DisplayTileState {
+  /** The tile's second line. */
+  detail: string;
+  /** The mode a tap switches to; null when a tap does nothing. */
+  target: PcDisplayMode | null;
+  /** "Main only" is on: the tile is highlighted. */
+  isMainOnly: boolean;
+}
+
+/** Works out the Display tile from the PC view and any switch in flight. */
+export function displayTile(
+  view: Pick<PcView, "isLive" | "status" | "display">,
+  switchingTo: PcDisplayMode | null,
+): DisplayTileState {
+  const display = view.display;
+  if (!display) {
+    return { detail: view.isLive ? "Not set up" : (view.status ?? "…"), target: null, isMainOnly: false };
+  }
+
+  const isMainOnly = display.isConnected && !display.isActive;
+  if (!view.isLive) {
+    return { detail: view.status ?? "…", target: null, isMainOnly };
+  }
+
+  if (switchingTo) {
+    return { detail: switchingTo === "mainOnly" ? "→ Main only" : "→ Both", target: null, isMainOnly };
+  }
+
+  if (!display.isConnected) {
+    return { detail: "One screen", target: null, isMainOnly: false };
+  }
+
+  return isMainOnly
+    ? { detail: "Main only", target: "both", isMainOnly }
+    : { detail: "Both", target: "mainOnly", isMainOnly };
 }
 
 /**

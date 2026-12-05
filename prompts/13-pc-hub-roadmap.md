@@ -14,7 +14,8 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 | Narrower Discord call box (240 px) so it clears the clock | `2821e6e` | A slimmer redesign is planned, see `17-…` |
 | iPhone text popups over Bluetooth (ANCS), with contact photos and initials avatars | `61b3b4b` | Messages only. `deploy/setup-phone.sh` installs everything. Photos live only on the Pi in `~/spotify-controller/contacts/` (`contacts.json` maps name to file) |
 | PC agent: Audio tile and any-app now playing (`14-…`) | `4cf1a43`…`3f3bab3` | One tap on the Audio tile flips **Speakers ⇄ Headphones** (labels in the agent's `appsettings.Local.json`, `Audio:Outputs`); "⋯" or a long press opens `/audio` (master volume, every output, per-app mixer). The home slider is the PC's master volume whenever the PC is there. The home bar shows another app (YouTube in Firefox) while it plays and Spotify doesn't. Agent ⇄ Pi: `audio.*` / `media.*` on the same link and seq as Discord; the Pi's store is now `AgentStateStore` |
-| Wake-on-LAN from full shutdown | (tested, no code yet) | The Pi's magic packet booted the PC from a full shutdown. Built into the Power tile in `15-…` |
+| Power and Display tiles (`15-…`) | branch `feat/power-display` (not merged yet) | **Power:** while the PC is off, a tap is "Turn on PC" (Wake-on-LAN from the Pi; `Pc:MacAddress` in the Pi's gitignored settings), then "Waking…" until the agent connects. While on, it opens a panel: Lock (tap), Restart, Shut down and **Goodnight** (press and hold ~1 s). Goodnight shuts the PC down, then `sudo -n systemctl poweroff`s the Pi 5 s later. **Display:** one tap toggles Both / Main only, detaching the 60 Hz AOC 24G1WG4 (`Display:SecondMonitor` in the agent's local settings); restore verified live. Not yet tried live: wake from full shutdown through the tile, lock, restart, shutdown, Goodnight |
+| Wake-on-LAN from full shutdown | (tested by hand) | The Pi's magic packet booted the PC from a full shutdown in ~30 s; now the Power tile's "Turn on PC" |
 
 ## 2. Operational facts every session needs
 
@@ -26,10 +27,10 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 | Deploy (frontend only) | `npm run build` in `frontend`, copy `frontend/dist/*` to `~/spotify-controller/wwwroot/`, relaunch the kiosk |
 | Kiosk | Relaunch: `pkill -x chromium` (**never** `pkill -f`, which matches the SSH command itself), then `setsid -f chromium <flags from deploy/spotify-kiosk.desktop> </dev/null >/dev/null 2>&1` with `WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 DISPLAY=:0`. Without `DISPLAY` Chromium exits ("Missing X server"); without `setsid -f` it dies with the SSH session. Screenshot: `grim /tmp/x.png` with the same variables, `scp` it back and view it. Index.html is no-cache, so a frontend-only deploy just needs a reload |
 | Tapping the kiosk from the PC | The Pi has no input tool. Relaunch the kiosk with `--remote-debugging-port=9222` (localhost only), tunnel it (`ssh -f -N -L 9222:127.0.0.1:9222 …`), and send `Input.dispatchTouchEvent` over the DevTools protocol (Node 22 has `WebSocket` built in). Relaunch without the flag and close the tunnel afterwards |
-| Pi-only settings | `~/spotify-controller/appsettings.Production.json` (gitignored): Spotify, Kestrel, `Weather`, `Phone`. Edit it with a JSON-aware script, and **never print it** (it holds secrets) |
+| Pi-only settings | `~/spotify-controller/appsettings.Production.json` (gitignored): Spotify, Kestrel, `Weather`, `Phone`, `Pc` (the PC's MAC for Wake-on-LAN). Edit it with a JSON-aware script, and **never print it** (it holds secrets) |
 | Bluetooth | Read §5 before touching it. **Reboot the Pi rather than restarting `bluetooth`** |
 | Agent (PC) | `agent/`: .NET (`net8.0-windows10.0.19041.0`), Logon Scheduled Task `DiscordAgent`, dials the Pi over pinned TLS (`wss://raspberrypi.local:5001`). Carries Discord, audio (Core Audio; output switching via the undocumented `IPolicyConfig`) and media (Windows media sessions). `DiscordAgent.exe --list-outputs` prints the outputs, labels and what's playing. Reinstall with `agent/install/install-agent.ps1`. See `agent/README.md` |
-| Tests | `dotnet test backend` (169), `dotnet test agent` (168), `npm test` in `frontend` (111). Frontend lint has **6 old errors** in untouched files; keep new code lint-clean |
+| Tests | `dotnet test backend` (194), `dotnet test agent` (182), `npm test` in `frontend` (120). Frontend lint has **6 old errors** in untouched files; keep new code lint-clean |
 | Git | Feature branch per item; the developer says when to fast-forward merge to `main` and push. **No PRs.** The repo is **public**: never commit secrets, the location, contact names, photos, or device MAC addresses |
 | Working style | Plan first and stop for approval on anything non-trivial. Verify on the real Pi with screenshots. The developer gives quick, casual feedback and likes to see things running |
 
@@ -38,7 +39,7 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 | # | Handoff | Size | Why this order |
 | --- | --- | --- | --- |
 | ✓ | `14-pc-agent-and-audio.md`: **done**, on `main`, see §1 | | |
-| 2 | `15-power-and-display.md`: Power tile (lock, sleep, restart, shut down, **Turn on PC** over Wake-on-LAN); Display tile ("Main only" detaches the 60 Hz second monitor while gaming) | Medium | Builds on 14's agent |
+| ✓ | `15-power-and-display.md`: **done**, see §1. No Sleep button (the developer always shuts down) | | |
 | 3 | `16-phone-popup-polish.md`: **missed-texts badge**; drop the "Messages" label from the popup | Small | Quick win; can go first if the developer wants something short |
 | 4 | `17-discord-tile-and-slim-callbox.md`: slim call box (people + health dot only); mute/deafen/leave on the Discord tile; **call a person** from the Pi | Medium | |
 | 5 | `18-bug-klipy-gifs.md`: Klipy GIFs don't load in Discord toasts | Small | Bug |

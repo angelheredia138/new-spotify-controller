@@ -1,4 +1,4 @@
-import type { PcAudioSession, PcEventMessage, PcState } from "../models/pc";
+import type { PcAudioSession, PcDisplayMode, PcEventMessage, PcState } from "../models/pc";
 import { openReconnectingSocket, socketUrl } from "./reconnectingSocket";
 import { toApiError } from "./apiError";
 
@@ -89,6 +89,36 @@ export function next(): Promise<void> {
 /** Skips back on what's playing on the PC. */
 export function previous(): Promise<void> {
   return command("/api/pc/media/previous", "POST", "Failed to go back");
+}
+
+/** Turns the PC on (Wake-on-LAN, sent by the Pi). */
+export function wake(): Promise<void> {
+  return command("/api/pc/power/wake", "POST", "Failed to turn the PC on");
+}
+
+/** Locks the PC. */
+export function lock(): Promise<void> {
+  return command("/api/pc/power/lock", "POST", "Failed to lock the PC");
+}
+
+/** Restarts the PC. */
+export function restart(): Promise<void> {
+  return command("/api/pc/power/restart", "POST", "Failed to restart the PC");
+}
+
+/** Shuts the PC down. */
+export function shutDown(): Promise<void> {
+  return command("/api/pc/power/shutdown", "POST", "Failed to shut the PC down");
+}
+
+/** Shuts the PC down if it's on, then powers the Pi off. */
+export function goodnight(): Promise<void> {
+  return command("/api/pc/power/goodnight", "POST", "Failed to say goodnight");
+}
+
+/** Shows both monitors, or the main one only. */
+export function setDisplayMode(mode: PcDisplayMode): Promise<void> {
+  return command("/api/pc/display/mode", "PUT", "Failed to change the screens", { mode });
 }
 
 /** Callbacks for {@link connectEvents}. */
