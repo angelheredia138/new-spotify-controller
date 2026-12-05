@@ -44,6 +44,7 @@ The project began as a Spotify remote on a Raspberry Pi kiosk. It is being turne
 | ✓ | `16-phone-popup-polish.md`: **done**, on `main`, see §1 | | |
 | ✓ | **16a, fixed** (`f2151bf`): ancs4linux announced dismissals under the bare phone id but showed notifications under a random per-connection offset + id, so reading on the phone closed nothing. `setup-phone.sh` now patches `observer/device_comm.py` to give dismissals the same offset; applied on the Pi and verified with real texts (2026-12-05) | | |
 | 4 | `17-discord-tile-and-slim-callbox.md`: slim call box (people + health dot only); mute/deafen/leave on the Discord tile; **call a person** from the Pi | Medium | |
+| 4a | **Bug (Display tile, item 15):** with the second monitor detached ("Main only"), **alt-tabbing out of a fullscreen game re-enables the second monitor**. It should stay off. Suspects: Windows re-applying the saved display topology on the game's mode change, or the agent's `DisplayService` restoring on a display-change event. Reproduce with a game; check the agent log for a restore it issued | Small | Bug, reported 2026-12-05 |
 | 5 | `18-bug-klipy-gifs.md`: GIFs in Discord toasts: Klipy ones sometimes don't load; **the whole screen sometimes flashes white** with GIFs; show "GIF failed to preview" (decided before showing, if possible) instead of glitching | Small–medium | Bug |
 | 6 | `19-settings-and-themes.md`: settings screen, themes and more colour, contact photo management, pair-a-phone button | Medium–large | Wants 14–17 settled first, so it knows what to configure |
 

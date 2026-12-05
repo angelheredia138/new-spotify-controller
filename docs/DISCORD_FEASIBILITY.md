@@ -554,6 +554,9 @@ Tested against the developer's second account, signed in on an iPhone.
 | Desktop shortcut **Ctrl+'** ("start call in a DM or group") with the DM open | **Rings.** Outgoing ring tone on the PC and a real ring on the phone |
 | Automated: `discord://-/channels/@me/<id>` to open the DM, then focus Discord and send Ctrl+' | **Works, once focus is forced.** Plain `AppActivate` fails (Windows' foreground lock), so the keys go nowhere. Tapping Alt (`keybd_event` VK_MENU down/up) then `SetForegroundWindow` brings Discord to the front, and Ctrl+' starts a ringing call |
 
+| `discord://` link alone, Discord already showing a different view | **Takes focus.** Discord comes to the front (an earlier "no focus change" reading was only because Discord was already on that DM) |
+| Windows UI Automation, Discord started with `--force-renderer-accessibility` (via `Update.exe --processStart Discord.exe --process-start-args "--force-renderer-accessibility"`) | **Sees everything** (about 500 elements in 0.15 s): DM links carry `https://discord.com/channels/@me/<id>` as their Value, and "Start Voice Call" / "Disconnect" are Invoke-able buttons. **But every Invoke brings Discord to the front**, even Disconnect. Without the flag Discord exposes only its window frame, whatever an AT asks for (WM_GETOBJECT, MSAA walk, UIA root) |
+
 Consequences: calling from the Pi brings Discord to the front on the PC for a moment. It can't work while the PC is locked (no foreground window to type into), so the agent must confirm the call started (it sees its own voice-channel change) and report a failure otherwise.
 
 ### 14.4 Kiosk UI (prompt 11)
