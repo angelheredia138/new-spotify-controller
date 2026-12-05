@@ -19,6 +19,10 @@ Original ask: "if on the pi i click call x, the call is gonna happen from my com
 - Channel ids: the agent already learns DM/group-DM channels from incoming calls and message notifications (`State/KnownCallChannels.cs`). A "recent people/groups" list can come from there (names and avatars from the same payloads). Persisting it on the agent side may be needed.
 - UI: the Discord tile opens a small view of recent DMs/groups; tapping one shows a confirm ("Call kit ♡?"), then joins. If the spike shows it doesn't ring, say so plainly and decide with the developer.
 
+## Spike result (2026-12-05)
+
+See `docs/DISCORD_FEASIBILITY.md` §14 "Starting a call from the Pi". In short: `SELECT_VOICE_CHANNEL` joins a DM's call **silently** (no ring). Opening the DM with `discord://-/channels/@me/<id>`, forcing Discord to the front (tap Alt, then `SetForegroundWindow`) and sending **Ctrl+'** places a real, ringing call. The `--call <id>` diagnostic (`CallCommand.cs`) does the silent join.
+
 ## Process
 
 1. Spike `SELECT_VOICE_CHANNEL` on a DM and a group DM: does it ring the others? Report.

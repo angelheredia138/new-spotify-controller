@@ -76,6 +76,13 @@ if (channelFlag >= 0 && channelFlag + 1 < args.Length)
     return await ChannelCommand.RunAsync(channelHost.Services, args[channelFlag + 1], CancellationToken.None);
 }
 
+var callFlag = Array.FindIndex(args, a => a.Equals("--call", StringComparison.OrdinalIgnoreCase));
+if (callFlag >= 0 && callFlag + 1 < args.Length)
+{
+    using var callHost = builder.Build();
+    return await CallCommand.RunAsync(callHost.Services, args[callFlag + 1], CancellationToken.None);
+}
+
 // One agent per Windows session. Two would race for Discord's 2-per-minute connection
 // budget and fight over the voice-settings lock.
 using var singleInstance = new Mutex(initiallyOwned: true, @"Local\DiscordAgent", out var isOnlyInstance);
