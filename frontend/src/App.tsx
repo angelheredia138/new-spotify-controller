@@ -5,6 +5,7 @@ import { DiscordProvider } from "./context/DiscordContext";
 import { LoginPage } from "./pages/LoginPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { PlaybackPage } from "./pages/PlaybackPage";
+import { HomePage } from "./pages/HomePage";
 import { LoadingSpinner } from "./components/LoadingSpinner";
 
 /**
@@ -55,6 +56,14 @@ function AppRoutes() {
       <Route path="/callback" element={<CallbackPage />} />
       <Route
         path="/"
+        element={
+          <ProtectedRoute>
+            <HomePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/media"
         element={
           <ProtectedRoute>
             <PlaybackPage />

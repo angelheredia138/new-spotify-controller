@@ -68,6 +68,15 @@ public static class DependencyInjection
         services.AddHttpClient<ISpotifyPlaylistService, SpotifyPlaylistService>()
             .AddStandardResilienceHandler();
 
+        // Weather for the home screen. Off until a location is configured.
+        services.AddOptions<WeatherOptions>()
+            .Bind(configuration.GetSection(WeatherOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>()
+            .AddStandardResilienceHandler();
+
         // Discord call control. Always registered, so the endpoints can answer honestly
         // ("disabled") instead of 404; the options are only validated when enabled.
         services.AddOptions<DiscordAgentOptions>()

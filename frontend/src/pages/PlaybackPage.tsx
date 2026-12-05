@@ -41,7 +41,7 @@ export function PlaybackPage() {
     clearError,
   } = usePlayback();
 
-  // Continuous sync loop + derived playback position for the progress bar
+  // Sync on arrival + continuous sync loop + derived playback position for the progress bar
   const progressMs = useProgressTimer();
 
   // Volume control with debounce + mute
@@ -80,11 +80,6 @@ export function PlaybackPage() {
   const handleTransitionEnd = useCallback(() => {
     setSwipeDirection("none");
   }, []);
-
-  // Load initial playback state on mount.
-  useEffect(() => {
-    syncPlaybackState();
-  }, [syncPlaybackState]);
 
   if (isLoading) {
     return <LoadingSpinner message="Loading playback..." />;

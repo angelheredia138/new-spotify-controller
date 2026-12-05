@@ -1,8 +1,9 @@
+import { Link } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
-import { LogOut } from "lucide-react";
+import { House, LogOut } from "lucide-react";
 
 /**
- * Displays the authenticated user's profile image, display name,
+ * Displays a Home button, the authenticated user's profile image, display name,
  * and a logout button in the top-right corner of the playback page.
  */
 export function UserHeader() {
@@ -10,6 +11,14 @@ export function UserHeader() {
 
   return (
     <div className="absolute right-4 top-4 flex items-center gap-3">
+      <Link
+        to="/"
+        className="mr-2 flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+        aria-label="Home"
+      >
+        <House className="h-5 w-5" />
+        Home
+      </Link>
       {user?.imageUrl && (
         <img
           src={user.imageUrl}

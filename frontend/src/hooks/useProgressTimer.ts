@@ -1,26 +1,18 @@
 import { useEffect, useState } from "react";
 import { usePlayback } from "./usePlayback";
+import { usePlaybackSync } from "./usePlaybackSync";
 import { deriveProgressMs } from "../utils/progress";
 
 /** Interval (ms) at which the progress display is repainted while playing. */
 const TICK_INTERVAL = 50;
-
-/** Interval (ms) between syncs while playback is active. */
-const ACTIVE_SYNC_INTERVAL = 3_000;
-
-/** Interval (ms) between syncs while playback is idle. */
-const IDLE_SYNC_INTERVAL = 9_000;
 
 /**
  * Keeps the app in step with Spotify and returns the playback position to display.
  *
  * Two independent loops, deliberately given different lifetimes:
  *
- * - **The sync loop** runs for the entire lifetime of the page and is never
- *   stopped by playback state. It only changes cadence — faster while playing,
- *   slower while idle. Because the Pi does not own playback, polling must never
- *   reach zero: that is the only way to notice a track ending, a track starting
- *   from the PC, or a pause happening elsewhere.
+ * - **The sync loop** ({@link usePlaybackSync}) runs for the entire lifetime of the
+ *   page and is never stopped by playback state.
  * - **The repaint tick** is cosmetic. It stops when nothing is playing and never
  *   touches the sync loop.
  *
@@ -31,18 +23,12 @@ const IDLE_SYNC_INTERVAL = 9_000;
  * @returns the current playback position in ms, clamped to `[0, durationMs]`.
  */
 export function useProgressTimer(): number {
-  const { isPlaying, anchorProgressMs, anchorAt, durationMs, syncPlaybackState } =
-    usePlayback();
+  const { isPlaying, anchorProgressMs, anchorAt, durationMs } = usePlayback();
+
+  usePlaybackSync();
 
   // The clock reading the position is measured to, refreshed by the tick below.
   const [tickAt, setTickAt] = useState(0);
-
-  // Sync loop — unconditional. `isPlaying` selects the cadence, nothing more.
-  useEffect(() => {
-    const interval = isPlaying ? ACTIVE_SYNC_INTERVAL : IDLE_SYNC_INTERVAL;
-    const id = setInterval(() => void syncPlaybackState(), interval);
-    return () => clearInterval(id);
-  }, [isPlaying, syncPlaybackState]);
 
   // Repaint tick — cosmetic only, so it may stop while nothing is playing.
   useEffect(() => {
