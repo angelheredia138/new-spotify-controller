@@ -1,0 +1,114 @@
+import type { PcAudioSession, PcEventMessage, PcState } from "../models/pc";
+import { openReconnectingSocket, socketUrl } from "./reconnectingSocket";
+import { toApiError } from "./apiError";
+
+// Falls back to same-origin (empty string) when not set — used in production
+// where the backend serves the frontend as static files.
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+
+/**
+ * Sends a PC command. Commands return 204 No Content: their effect arrives over the
+ * event stream, never from the response.
+ */
+async function command(
+  path: string,
+  method: "POST" | "PUT",
+  failureMessage: string,
+  body?: unknown,
+): Promise<void> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    credentials: "include",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response, failureMessage);
+  }
+}
+
+/** A URL the kiosk can load the artwork from. */
+export function artworkSrc(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
+/** Sets the PC's master volume (0–100). */
+export function setVolume(volume: number): Promise<void> {
+  return command(`/api/pc/audio/volume?value=${Math.round(volume)}`, "PUT", "Failed to change the PC's volume");
+}
+
+/** Mutes or unmutes the PC. */
+export function setMute(mute: boolean): Promise<void> {
+  return command(`/api/pc/audio/mute?value=${mute}`, "PUT", "Failed to change the PC's mute");
+}
+
+/** Makes an output the PC's default. */
+export function setOutput(deviceId: string): Promise<void> {
+  return command("/api/pc/audio/output", "PUT", "Failed to switch output", { deviceId });
+}
+
+/** Lists the apps on the PC's default output. */
+export async function getSessions(): Promise<PcAudioSession[]> {
+  const response = await fetch(`${API_BASE}/api/pc/audio/sessions`, { credentials: "include" });
+  if (!response.ok) {
+    throw await toApiError(response, "Failed to list the PC's apps");
+  }
+
+  return (await response.json()) as PcAudioSession[];
+}
+
+/** Sets one app's volume (0–100). */
+export function setSessionVolume(sessionId: string, volume: number): Promise<void> {
+  return command(
+    `/api/pc/audio/sessions/${encodeURIComponent(sessionId)}/volume?value=${Math.round(volume)}`,
+    "PUT",
+    "Failed to change the app's volume",
+  );
+}
+
+/** Mutes or unmutes one app. */
+export function setSessionMute(sessionId: string, mute: boolean): Promise<void> {
+  return command(
+    `/api/pc/audio/sessions/${encodeURIComponent(sessionId)}/mute?value=${mute}`,
+    "PUT",
+    "Failed to change the app's mute",
+  );
+}
+
+/** Toggles play and pause on what's playing on the PC. */
+export function playPause(): Promise<void> {
+  return command("/api/pc/media/play-pause", "POST", "Failed to play or pause");
+}
+
+/** Skips forward on what's playing on the PC. */
+export function next(): Promise<void> {
+  return command("/api/pc/media/next", "POST", "Failed to skip");
+}
+
+/** Skips back on what's playing on the PC. */
+export function previous(): Promise<void> {
+  return command("/api/pc/media/previous", "POST", "Failed to go back");
+}
+
+/** Callbacks for {@link connectEvents}. */
+export interface PcEventHandlers {
+  onState: (state: PcState) => void;
+  onConnectionChange: (connected: boolean) => void;
+}
+
+/**
+ * Opens the PC event stream and keeps it open, reconnecting after every close.
+ *
+ * @returns a function that closes the stream and stops reconnecting.
+ */
+export function connectEvents(handlers: PcEventHandlers): () => void {
+  return openReconnectingSocket<PcEventMessage>(socketUrl("/api/pc/events"), {
+    onMessage: (message) => {
+      if (message.type === "state") {
+        handlers.onState(message.state);
+      }
+    },
+    onConnectionChange: handlers.onConnectionChange,
+  });
+}

@@ -13,9 +13,12 @@ interface VolumeControlProps {
   onMuteToggle: () => void;
   /**
    * "compact" is the slim hover-revealed slider of the player; "touch" is thicker with
-   * an always-visible thumb, for dragging with a finger on the home screen.
+   * an always-visible thumb, for dragging with a finger on the home screen; "wide" is
+   * "touch" filling its container, for the Audio view.
    */
-  variant?: "compact" | "touch";
+  variant?: "compact" | "touch" | "wide";
+  /** What the slider is called for screen readers. */
+  label?: string;
 }
 
 /**
@@ -31,8 +34,14 @@ export function VolumeControl({
   onVolumeChange,
   onMuteToggle,
   variant = "compact",
+  label = "Volume",
 }: VolumeControlProps) {
-  const isTouch = variant === "touch";
+  const isTouch = variant !== "compact";
+  const sliderSize = {
+    compact: "volume-slider h-1 w-24",
+    touch: "volume-slider-touch h-2 w-36",
+    wide: "volume-slider-touch h-2.5 min-w-0 flex-1",
+  }[variant];
   const handleChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
       onVolumeChange(Number(e.target.value));
@@ -46,7 +55,7 @@ export function VolumeControl({
   };
 
   return (
-    <div className={`flex items-center ${isTouch ? "gap-3" : "gap-2"}`}>
+    <div className={`flex items-center ${isTouch ? "gap-3" : "gap-2"} ${variant === "wide" ? "w-full" : ""}`}>
       {/* Mute / unmute button */}
       <button
         onClick={onMuteToggle}
@@ -67,9 +76,9 @@ export function VolumeControl({
         max={100}
         value={volume}
         onChange={handleChange}
-        className={`${isTouch ? "volume-slider-touch h-2 w-36" : "volume-slider h-1 w-24"} cursor-pointer appearance-none rounded-full outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black`}
+        className={`${sliderSize} cursor-pointer appearance-none rounded-full outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black`}
         style={sliderBackground}
-        aria-label="Volume"
+        aria-label={label}
       />
     </div>
   );

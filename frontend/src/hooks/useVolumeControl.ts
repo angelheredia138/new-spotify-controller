@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import * as spotifyService from "../services/spotifyService";
 
 /** Debounce delay (ms) before sending a volume API call. */
-const DEBOUNCE_MS = 300;
+const DEFAULT_DEBOUNCE_MS = 300;
 
 /**
  * Grace period (ms) after a volume write settles during which server volume is
@@ -13,6 +13,17 @@ const SETTLE_MS = 1_500;
 
 /** Volume restored by unmute when no real volume has ever been observed. */
 const FALLBACK_RESTORE_VOLUME = 50;
+
+/** Where the volume goes, and how eagerly. */
+export interface VolumeControlOptions {
+  /** Sends a volume (0–100). Defaults to Spotify's. */
+  send?: (volume: number) => Promise<void>;
+  /**
+   * How long the slider must rest before a write is sent. Spotify's API is rate
+   * limited, hence 300 ms by default; the PC answers on the LAN and can take less.
+   */
+  debounceMs?: number;
+}
 
 /** Return type of the useVolumeControl hook. */
 interface UseVolumeControlReturn {
@@ -40,9 +51,11 @@ interface UseVolumeControlReturn {
  * @param serverVolume — volume reported by the backend, or null before the first
  *   sync lands. While null the slider shows a neutral 0 rather than a fabricated
  *   value the user's first drag would jump to.
+ * @param options — where the volume goes (Spotify unless told otherwise).
  */
 export function useVolumeControl(
   serverVolume: number | null,
+  { send = spotifyService.setVolume, debounceMs = DEFAULT_DEBOUNCE_MS }: VolumeControlOptions = {},
 ): UseVolumeControlReturn {
   const [volume, setVolume] = useState<number | null>(serverVolume);
   const previousVolumeRef = useRef(
@@ -87,7 +100,7 @@ export function useVolumeControl(
   const sendVolumeToApi = useCallback(
     async (newVolume: number) => {
       try {
-        await spotifyService.setVolume(newVolume);
+        await send(newVolume);
         lastSuccessfulVolume.current = newVolume;
       } catch {
         // Rollback to last successful value
@@ -97,14 +110,14 @@ export function useVolumeControl(
         suppressServerVolumeFor(SETTLE_MS);
       }
     },
-    [suppressServerVolumeFor],
+    [send, suppressServerVolumeFor],
   );
 
   const onVolumeChange = useCallback(
     (newVolume: number) => {
       // Optimistic UI update
       setVolume(newVolume);
-      suppressServerVolumeFor(DEBOUNCE_MS + SETTLE_MS);
+      suppressServerVolumeFor(debounceMs + SETTLE_MS);
 
       // Track non-zero volume for mute/unmute restore
       if (newVolume > 0) {
@@ -117,13 +130,13 @@ export function useVolumeControl(
       }
       debounceRef.current = setTimeout(() => {
         void sendVolumeToApi(newVolume);
-      }, DEBOUNCE_MS);
+      }, debounceMs);
     },
-    [sendVolumeToApi, suppressServerVolumeFor],
+    [sendVolumeToApi, suppressServerVolumeFor, debounceMs],
   );
 
   const onMuteToggle = useCallback(() => {
-    suppressServerVolumeFor(DEBOUNCE_MS + SETTLE_MS);
+    suppressServerVolumeFor(debounceMs + SETTLE_MS);
 
     if (volume === 0 || volume === null) {
       // Unmute — restore previous volume
@@ -136,7 +149,7 @@ export function useVolumeControl(
       setVolume(0);
       void sendVolumeToApi(0);
     }
-  }, [volume, sendVolumeToApi, suppressServerVolumeFor]);
+  }, [volume, sendVolumeToApi, suppressServerVolumeFor, debounceMs]);
 
   return {
     // Before any real volume is known the slider sits at a neutral zero.

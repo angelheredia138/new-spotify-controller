@@ -2,10 +2,12 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { PlaybackProvider } from "./context/PlaybackContext";
 import { DiscordProvider } from "./context/DiscordContext";
+import { PcProvider } from "./context/PcContext";
 import { LoginPage } from "./pages/LoginPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { PlaybackPage } from "./pages/PlaybackPage";
 import { HomePage } from "./pages/HomePage";
+import { AudioPage } from "./pages/AudioPage";
 import { PhoneToasts } from "./components/phone/PhoneToasts";
 import { LoadingSpinner } from "./components/LoadingSpinner";
 
@@ -71,6 +73,14 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/audio"
+        element={
+          <ProtectedRoute>
+            <AudioPage />
+          </ProtectedRoute>
+        }
+      />
       {/* Catch-all redirect */}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -91,8 +101,10 @@ function App() {
       <AuthProvider>
         <PlaybackProvider>
           <DiscordProvider>
-            <AppRoutes />
-            <PhoneLayer />
+            <PcProvider>
+              <AppRoutes />
+              <PhoneLayer />
+            </PcProvider>
           </DiscordProvider>
         </PlaybackProvider>
       </AuthProvider>

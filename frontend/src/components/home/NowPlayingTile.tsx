@@ -1,16 +1,22 @@
 import { Music, Pause, Play, SkipForward } from "lucide-react";
-import type { CurrentTrack } from "../../models/playback";
 import { VolumeControl } from "../playback/VolumeControl";
 
 /** Props for the NowPlayingTile component. */
 interface NowPlayingTileProps {
-  track: CurrentTrack;
+  title: string;
+  /** The artist or channel; may be empty. */
+  artist: string | null;
+  /** Where it plays, when that isn't obvious ("Chrome"); shown before the artist. */
+  source?: string;
+  imageUrl: string | null;
   isPlaying: boolean;
-  onOpen: () => void;
-  onPlay: () => void;
-  onPause: () => void;
-  onSkipNext: () => void;
-  /** Spotify volume, 0–100. */
+  /** Opens the full player. Without it the title isn't a button. */
+  onOpen?: () => void;
+  /** Toggles play/pause. Without it the button is hidden. */
+  onPlayPause?: () => void;
+  /** Skips forward. Without it the button is hidden. */
+  onSkipNext?: () => void;
+  /** 0–100. */
   volume: number;
   isMuted: boolean;
   onVolumeChange: (volume: number) => void;
@@ -18,66 +24,75 @@ interface NowPlayingTileProps {
 }
 
 /**
- * The wide home-screen tile for what's playing: artwork, title and artist (tap to open
- * the full player), play/pause and next, and a finger-sized volume slider.
+ * The wide home-screen tile for what's playing, from Spotify or any app on the PC:
+ * artwork, title and artist (tap to open the full player, where there is one),
+ * play/pause and next, and a finger-sized volume slider.
  */
 export function NowPlayingTile({
-  track,
+  title,
+  artist,
+  source,
+  imageUrl,
   isPlaying,
   onOpen,
-  onPlay,
-  onPause,
+  onPlayPause,
   onSkipNext,
   volume,
   isMuted,
   onVolumeChange,
   onMuteToggle,
 }: NowPlayingTileProps) {
+  const subtitle = [isPlaying ? null : "Paused", source, artist].filter(Boolean).join(" · ");
+
+  const details = (
+    <>
+      {imageUrl ? (
+        <img src={imageUrl} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover shadow-lg" />
+      ) : (
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-gray-800/60">
+          <Music className="h-7 w-7 text-gray-500" aria-hidden />
+        </div>
+      )}
+      <div className="min-w-0">
+        <p className="truncate text-lg font-semibold text-white">{title}</p>
+        {subtitle && <p className="truncate text-sm text-gray-400">{subtitle}</p>}
+      </div>
+    </>
+  );
+
   return (
     <div className="flex items-center gap-3 rounded-2xl bg-white/[0.07] p-3 ring-1 ring-white/10">
-      <button
-        onClick={onOpen}
-        className="flex min-w-0 flex-1 items-center gap-4 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-green-500"
-        aria-label={`Open player: ${track.title} by ${track.artist}`}
-      >
-        {track.albumImageUrl ? (
-          <img
-            src={track.albumImageUrl}
-            alt=""
-            className="h-16 w-16 shrink-0 rounded-lg object-cover shadow-lg"
-          />
-        ) : (
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-gray-800/60">
-            <Music className="h-7 w-7 text-gray-500" aria-hidden />
-          </div>
-        )}
-        <div className="min-w-0">
-          <p className="truncate text-lg font-semibold text-white">{track.title}</p>
-          <p className="truncate text-sm text-gray-400">
-            {isPlaying ? track.artist : `Paused · ${track.artist}`}
-          </p>
-        </div>
-      </button>
+      {onOpen ? (
+        <button
+          onClick={onOpen}
+          className="flex min-w-0 flex-1 items-center gap-4 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-green-500"
+          aria-label={artist ? `Open player: ${title} by ${artist}` : `Open player: ${title}`}
+        >
+          {details}
+        </button>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-center gap-4">{details}</div>
+      )}
 
-      <button
-        onClick={isPlaying ? onPause : onPlay}
-        className="shrink-0 rounded-full bg-white p-4 text-black transition-transform active:scale-95 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
-        aria-label={isPlaying ? "Pause" : "Play"}
-      >
-        {isPlaying ? (
-          <Pause className="h-6 w-6" fill="currentColor" />
-        ) : (
-          <Play className="h-6 w-6" fill="currentColor" />
-        )}
-      </button>
+      {onPlayPause && (
+        <button
+          onClick={onPlayPause}
+          className="shrink-0 rounded-full bg-white p-4 text-black transition-transform active:scale-95 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-black"
+          aria-label={isPlaying ? "Pause" : "Play"}
+        >
+          {isPlaying ? <Pause className="h-6 w-6" fill="currentColor" /> : <Play className="h-6 w-6" fill="currentColor" />}
+        </button>
+      )}
 
-      <button
-        onClick={onSkipNext}
-        className="shrink-0 rounded-full p-4 text-gray-300 transition-transform active:scale-95 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
-        aria-label="Next track"
-      >
-        <SkipForward className="h-6 w-6" fill="currentColor" />
-      </button>
+      {onSkipNext && (
+        <button
+          onClick={onSkipNext}
+          className="shrink-0 rounded-full p-4 text-gray-300 transition-transform active:scale-95 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-500"
+          aria-label="Next track"
+        >
+          <SkipForward className="h-6 w-6" fill="currentColor" />
+        </button>
+      )}
 
       <div className="shrink-0 pl-1 pr-2">
         <VolumeControl
